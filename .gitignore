@@ -1,0 +1,27 @@
+# 외부 교육 자료 — 저장소에 포함하지 않음
+programgarden-ls-edu/
+
+# 비밀키 — 절대 커밋하지 않는다
+.env
+.env.*
+!.env.example
+
+# Claude Code 개인 설정
+.claude/settings.local.json
+
+# 파이썬
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# 산출물
+logs/
+output/
+
+# OS/에디터
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

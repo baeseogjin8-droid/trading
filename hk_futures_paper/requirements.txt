@@ -1,0 +1,4 @@
+# 버전 고정: 주문을 내는 라이브러리라 업데이트는 변경 내용을 확인한 뒤 올린다
+programgarden-finance==3.0.0
+python-dotenv>=1.0
+pytest>=8.0
