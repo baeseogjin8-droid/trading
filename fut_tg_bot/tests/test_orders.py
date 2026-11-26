@@ -147,6 +147,16 @@ def test_fill_detected_once_then_untracked():
     assert desk.tracked == {} and desk.check_fills(NOW) == []
 
 
+def test_fill_matches_zero_padded_order_no():
+    # 실제 모의: 주문 응답 '1178', 주문내역 '0000001178'
+    desk, ls = make(order_resp=resp(block2=NS(OvrsFutsOrdNo="1178")))
+    desk.prepare(BUY, "HSIZ26", 1, NOW)
+    desk.confirm(NOW)
+    ls.responses["CIDBQ01800"] = resp(block2=[ord_row(no="0000001178", exec_qty=1, exec_price=25464, unfilled=0)])
+    assert desk.check_fills(NOW) == ["🎯 체결  HSIZ26 매수 1계약 @25,464"]
+    assert desk.tracked == {}
+
+
 def test_cancelled_order_reported_and_untracked():
     desk, ls = make()
     desk.prepare(BUY, "HSIZ26", 1, NOW)

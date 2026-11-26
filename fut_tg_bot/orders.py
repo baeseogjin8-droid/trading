@@ -29,6 +29,11 @@ def limit_price(last: float, tick: float, ticks: int, buy: bool) -> float:
     return round(p, decimals)
 
 
+def _no(order_no: str) -> str:
+    """주문번호 비교용: 공백·앞자리 0 제거."""
+    return str(order_no).strip().lstrip("0") or "0"
+
+
 def plain(v: float) -> str:
     return num(v).replace(",", "")
 
@@ -186,9 +191,10 @@ class OrderDesk:
         """봇이 낸 주문의 체결/취소를 확인해 알림 문장을 돌려준다. 조회 실패는 ApiError로 올린다."""
         msgs = []
         for symbol in sorted({t.symbol for t in self.tracked.values()}):
-            rows = {o.order_no: o for o in self.api.orders(symbol, query_dates(now))}
+            # 주문 응답은 '1178', 주문내역은 '0000001178' 로 온다 (2026-11-26 모의 확인) → 앞 0을 떼고 맞춘다
+            rows = {_no(o.order_no): o for o in self.api.orders(symbol, query_dates(now))}
             for no, t in list(self.tracked.items()):
-                o = rows.get(no) if t.symbol == symbol else None
+                o = rows.get(_no(no)) if t.symbol == symbol else None
                 if o is None:
                     continue
                 if o.exec_qty > t.filled:
