@@ -13,9 +13,9 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 HERE = Path(__file__).resolve().parent
-LIVE_KEY_VARS = ("APPKEY", "LS_APPKEY", "APPKEY_FUTURE", "APPKEY_REAL")
+LIVE_KEY_VARS = ("APPKEY", "LS_APPKEY", "APPKEY_FUTURE", "APPKEY_REAL", "APPKEY_FUTURE_REAL")
 LIVE_ENV_FILES = (HERE.parent / ".env", HERE.parent / "ma_cross_bot" / ".env",
-                  HERE.parent / "hk_futures_paper" / ".env")
+                  HERE.parent / "hk_futures_paper" / ".env", HERE.parent / "fut_real_view" / ".env")
 PLACEHOLDER_HINTS = ("발급", "your", "xxx")
 
 
