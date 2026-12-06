@@ -119,7 +119,12 @@ def render_html(d: dict) -> str:
     th = f'style="text-align:left;padding:6px 8px;border-bottom:2px solid {C["line"]};font-size:12px;color:{C["muted"]}"'
     td = f'style="padding:6px 8px;border-bottom:1px solid {C["line"]};vertical-align:top;font-size:13px"'
     rows = []
+    last_group = None
     for r in d["rows"]:
+        if r.get("group") != last_group:                  # 분류 제목 줄
+            last_group = r.get("group")
+            rows.append(f'<tr><td colspan="7" style="padding:12px 8px 4px;font-size:12px;font-weight:bold;'
+                        f'color:{C["link"]};border-bottom:1px solid {C["line"]}">{_e(last_group)}</td></tr>')
         bg, fg = ACT[r["action"]]
         kf = _a(r["key_link"], r["key_factor"]) if r["key_factor"] else f'<span style="color:{C["muted"]}">–</span>'
         ma, lab = r.get("ma"), r.get("ma_label", "–")
@@ -169,7 +174,11 @@ def render_text(d: dict) -> str:
     out = [f"해외선물 주간 뉴스레터 {d['start']} ~ {d['end']}",
            f"뉴스 {d['count']}건 · 점수 방식 {d['method']} · 시각은 한국시간", "",
            "[이번 주 종목별 판단]"]
+    last_group = None
     for r in d["rows"]:
+        if r.get("group") != last_group:
+            last_group = r.get("group")
+            out.append(f"  <{last_group}>")
         out.append(f"- {r['name']}: {_sgn(r['score'])} {r['action']} (conf {r['confidence']}) "
                    f"[{r.get('ma_label', '–')}] {r['reason']}")
         if r["key_factor"]:

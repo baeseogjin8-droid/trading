@@ -42,6 +42,10 @@ def keyword_score(item: dict) -> dict:
     move = lx.is_price_move(text)
     base = 0 if p + n == 0 else (p - n) / (p + n) * 60 * (1.3 if move else 1.0)
     inst = {c: clamp(base) for c in lx.instruments_in(text)}
+    flip = lx.speaks_in_yield(text)
+    for c in lx.YIELD_QUOTED & inst.keys():
+        if flip:
+            inst[c] = clamp(-base)                        # 금리 상승 → 국채 선물 가격 하락
     parts = []
     if p or n:
         parts.append(f"상승 표현 {p}개 · 하락 표현 {n}개")
@@ -61,7 +65,8 @@ SYSTEM = (
     "- instruments: only those the item plausibly moves, from this list: "
     + ", ".join(f"{c} ({n})" for c, n in lx.NAMES.items()) + ". "
     "score is the expected direction of that instrument's PRICE from -100 (strongly down) to +100 (strongly up); "
-    "for VIX it is the VIX level itself. Infer cross-asset effects (e.g. Middle East supply risk -> OIL up, "
+    "for VIX it is the VIX level itself; for UST2/UST5/UST10 it is the Treasury FUTURES PRICE, which moves opposite "
+    "to yields (yields up -> negative score). Infer cross-asset effects (e.g. Middle East supply risk -> OIL up, "
     "risk-off -> VIX up and equity indices down, strong dollar -> DXY up, gold down). Empty list if unrelated.\n"
     "- sentiment: overall market tone of the item, -100..100.\n"
     "- price_move: true if the item reports or explains an actual price change (numbers, 'rose 2%', '급락').\n"
@@ -185,7 +190,7 @@ def aggregate(items: list[dict], now: datetime | None = None, window_h: int = 48
             age = max(0.0, (now - parse_iso(it["published_utc"])).total_seconds() / 3600)
             w = 0.5 ** (age / half_life_h) * (1.5 if it["price_move"] else 1.0) * (1 + 0.5 * math.log2(cov[it["id"]]))
             rel.append((w, s, it))
-        row = {"code": code, "name": name, "score": 0, "action": "hold", "confidence": 0,
+        row = {"code": code, "name": name, "group": lx.GROUP[code], "score": 0, "action": "hold", "confidence": 0,
                "reason": "관련 뉴스 없음", "key_factor": "", "key_link": "", "news": []}
         if rel:
             wsum = sum(w for w, _, _ in rel)

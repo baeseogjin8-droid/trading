@@ -71,6 +71,8 @@ def score(st: Store, a, since: str | None = None) -> tuple[str, list[str]]:
     since = since or iso(utc_now() - timedelta(hours=SCORE_HOURS))
     use_claude = not a.keyword and scorer.claude_available()
     method = "claude" if use_claude else "keyword"
+    if getattr(a, "rescore", False):                    # 종목 추가 후: 키워드 점수만 다시 (Claude 점수는 비용 때문에 유지)
+        print(f"키워드 점수 초기화 {st.clear_scores('keyword', since)}건", file=sys.stderr)
     # Claude가 켜지면 예전 키워드 점수도 다시 매긴다
     todo = st.unscored(since, SCORE_LIMIT_CLAUDE if use_claude else SCORE_LIMIT_KEYWORD,
                        method="claude" if use_claude else None)
@@ -93,7 +95,11 @@ def cmd_score(st: Store, a) -> int:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
         return 0
     print(f"{'종목':<8}{'Score':>6}  {'Action':<5} {'conf':>4}  {'20/55 (일봉 종가)':<26} reason / Key-factor")
+    last_group = None
     for r in rows:
+        if r["group"] != last_group:
+            last_group = r["group"]
+            print(f"── {last_group}")
         print(f"{r['name']:<8}{r['score']:>+6}  {r['action']:<5} {r['confidence']:>4}  {r['ma_label']:<26} {r['reason']}")
         if r["key_factor"]:
             print(f"{'':<54}↳ {r['key_factor']}")
@@ -175,6 +181,7 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=30)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--keyword", action="store_true", help="Claude 인증이 있어도 키워드 점수만 사용")
+    ap.add_argument("--rescore", action="store_true", help="score/run: 최근 키워드 점수를 지우고 다시 매김 (종목 추가 후)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     a = ap.parse_args(argv)

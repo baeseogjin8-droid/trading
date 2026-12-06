@@ -46,6 +46,7 @@ h2{font-size:14px;margin:20px 0 8px;color:var(--muted);font-weight:600}
 table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 th{font-size:12px;color:var(--muted);font-weight:600}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.group td{padding:14px 8px 4px;font-size:12px;font-weight:700;color:var(--link);border-bottom:1px solid var(--line);letter-spacing:.02em}
 tr.inst{cursor:pointer}tr.inst:hover{background:#ffffff08}
 .act{display:inline-block;min-width:44px;text-align:center;border-radius:5px;padding:1px 6px;font-size:12px;font-weight:600}
 .buy{background:#2fbf7126;color:var(--pos)}.sell{background:#f0565c26;color:var(--neg)}.hold{background:#9aa4b21f;color:var(--neu)}
@@ -86,7 +87,14 @@ document.getElementById('meta').textContent =
   `생성 ${KST(D.generated_utc)} · 점수 방식 ${D.method === 'claude' ? 'Claude AI' : '키워드(규칙)'} · 뉴스 ${D.news.length}건 · 최근 48시간 기준`;
 
 const tb = document.querySelector('#inst tbody');
+let lastGroup = null;
 D.rows.forEach(r => {
+  if (r.group !== lastGroup) {           // 분류 제목 줄 (주가지수 / 외환 / 채권 / 상품)
+    lastGroup = r.group;
+    const gh = document.createElement('tr'); gh.className = 'group';
+    gh.innerHTML = `<td colspan="7">${esc(r.group)}</td>`;
+    tb.append(gh);
+  }
   const tr = document.createElement('tr'); tr.className = 'inst';
   tr.innerHTML = `<td><b>${esc(r.name)}</b> <span class="sub">${esc(r.code)}</span></td>
     <td class="num ${tone(r.score)}">${sgn(r.score)}</td>

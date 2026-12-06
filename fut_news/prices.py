@@ -1,6 +1,6 @@
 """종목별 일봉(Yahoo Finance) → 종가 기준 20일선/55일선 교차 판단 (표준 라이브러리만).
 
-- 해외선물 기준이라 가능한 종목은 연속 선물(NQ=F 등)을 쓰고, 지수만 있는 것은 지수(^N225, ^HSI, DXY, ^VIX).
+- 해외선물 기준이라 가능한 종목은 연속 선물(NQ=F 등)을 쓰고, 지수만 있는 것은 지수(^STOXX50E, ^N225, ^HSI, DXY, ^VIX).
   연속 선물은 월물 교체일에 가격이 튈 수 있다.
 - 엔화는 6J=F(엔 선물, 엔 가치)라 USD/JPY와 방향이 반대다.
 - 미완성 봉 제외: 거래소의 오늘 정규장이 끝나기 전이면 마지막 봉을 버린다 (비트코인은 UTC 하루 단위).
@@ -18,7 +18,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SYMBOLS = {
-    "NASDAQ": "NQ=F", "SPX": "ES=F", "NIKKEI": "^N225", "HSI": "^HSI", "DXY": "DX-Y.NYB", "EUR": "6E=F",
+    "NASDAQ": "NQ=F", "SPX": "ES=F", "STOXX": "^STOXX50E", "NIKKEI": "^N225", "HSI": "^HSI",
+    "UST2": "ZT=F", "UST5": "ZF=F", "UST10": "ZN=F",
+    "DXY": "DX-Y.NYB", "EUR": "6E=F",
     "JPY": "6J=F", "BTC": "BTC-USD", "SOY": "ZS=F", "SILVER": "SI=F", "NATGAS": "NG=F", "GOLD": "GC=F",
     "OIL": "CL=F", "VIX": "^VIX", "CORN": "ZC=F", "WHEAT": "ZW=F",
 }
@@ -89,7 +91,8 @@ def load(cache: Path, now: datetime | None = None, fetcher=fetch_chart) -> tuple
     cache = Path(cache)
     try:
         d = json.loads(cache.read_text(encoding="utf-8"))
-        if now.timestamp() - d["fetched_ts"] < CACHE_MIN * 60:
+        fresh = now.timestamp() - d["fetched_ts"] < CACHE_MIN * 60
+        if fresh and set(SYMBOLS) <= set(d["data"]):          # 종목이 추가됐으면 새로 받는다
             return d["data"], []
     except (OSError, ValueError, KeyError):
         pass

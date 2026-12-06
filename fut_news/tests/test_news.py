@@ -137,8 +137,57 @@ def test_silver_not_matched_by_korean_particle():
     assert "SILVER" not in lx.instruments_in("시장은 시세 변동")
 
 
+@pytest.mark.parametrize("text,codes", [
+    ("미 국채 2년물 금리 4.1%로 상승", {"UST2"}),
+    ("美 국채 10년물 금리 급등", {"UST10"}),
+    ("10-year Treasury yield climbs to 4.6%", {"UST10"}),
+    ("Two-year yield falls after weak jobs data", {"UST2"}),
+    ("Treasury yields rise as Fed signals patience", {"UST10"}),
+])
+def test_treasury_matching(text, codes):
+    assert codes <= set(lx.instruments_in(text))
+
+
+def test_treasury_secretary_is_not_bond_news():
+    assert not {"UST2", "UST10"} & set(lx.instruments_in("Treasury Secretary meets Chinese officials"))
+    assert "UST2" not in lx.instruments_in("국고채 2년물 발행")                   # 한국 국채
+
+
+def test_yield_up_means_bond_futures_down():
+    s = scorer.keyword_score(item("美 국채 10년물 금리 4.6%로 급등"))
+    assert s["instruments"]["UST10"] < 0                                         # 금리↑ = 가격↓
+    s = scorer.keyword_score(item("Two-year yield falls 10 bps after weak jobs data"))
+    assert s["instruments"]["UST2"] > 0                                          # 금리↓ = 가격↑
+    s = scorer.keyword_score(item("Treasury prices rise as investors seek safety"))
+    assert s["instruments"]["UST10"] > 0                                         # 가격으로 말하면 그대로
+    s = scorer.keyword_score(item("Nasdaq falls as 10-year Treasury yield jumps"))   # 주식 쪽은 뒤집지 않음
+    assert s["instruments"]["NASDAQ"] == -s["instruments"]["UST10"]
+
+
+def test_claude_prompt_mentions_yield_inversion():
+    assert "opposite" in scorer.SYSTEM and "UST10" in scorer.SYSTEM
+
+
+def test_treasury_rows_before_dollar_and_have_symbols():
+    assert lx.GROUP["UST2"] == lx.GROUP["UST5"] == lx.GROUP["UST10"] == "채권"
+    import prices
+    assert (prices.SYMBOLS["UST2"], prices.SYMBOLS["UST5"], prices.SYMBOLS["UST10"]) == ("ZT=F", "ZF=F", "ZN=F")
+    assert set(prices.SYMBOLS) == set(lx.CODES)
+
+
+def test_five_year_and_europe():
+    assert "UST5" in lx.instruments_in("미 국채 5년물 금리 하락")
+    assert "UST5" in lx.instruments_in("Five-year yield slips")
+    assert scorer.keyword_score(item("5-year Treasury yield jumps 8 bps"))["instruments"]["UST5"] < 0
+    for t in ("유럽증시, ECB 회의 앞두고 상승", "Euro Stoxx 50 hits record", "European stocks slide", "DAX falls 1%",
+              "STOXX 600 edges higher"):
+        assert "STOXX" in lx.instruments_in(t), t
+    assert "STOXX" not in lx.instruments_in("유로화 약세")
+    assert lx.CODES[:4] == ["NASDAQ", "SPX", "STOXX", "NIKKEI"]
+
+
 def test_new_rows_order():
-    assert lx.CODES[lx.CODES.index("JPY") + 1: lx.CODES.index("GOLD")] == ["BTC", "SOY", "SILVER", "NATGAS"]
+    assert [lx.GROUP[c] for c in ("BTC", "SOY", "SILVER", "NATGAS")] == ["외환", "상품", "상품", "상품"]
 
 
 def test_wheat_does_not_match_random_korean_mil():
@@ -225,6 +274,16 @@ def test_dashboard_no_globe_and_script_safe():
     assert "globe" not in html.lower() and "unpkg" not in html                # 외부 라이브러리 없음
 
 
+def test_clear_scores_only_method_and_window(tmp_path):
+    st = Store(tmp_path / "n.db")
+    st.add(c.parse_feed(INVESTING, "Investing.com", NOW) + c.parse_feed(YNA, "연합뉴스", NOW))
+    a, b = st.latest(2)                                   # b = Investing (12-05), a = 연합 (12-06)
+    st.save_scores([scorer.keyword_score(a), dict(scorer.keyword_score(b), method="claude")])
+    assert st.clear_scores("keyword", "2026-12-01T00:00:00Z") == 1
+    assert [r["method"] for r in st.latest(2)] == [None, "claude"]
+    st.close()
+
+
 def test_store_works_with_db_created_by_globe_version(tmp_path):
     import sqlite3
     db = tmp_path / "old.db"
@@ -239,3 +298,26 @@ def test_store_works_with_db_created_by_globe_version(tmp_path):
     st.save_scores([scorer.keyword_score(it)])
     assert st.latest(1)[0]["method"] == "keyword"
     st.close()
+
+
+def test_table_grouped_equity_fx_bonds_commodities():
+    assert [g for g, _ in lx.GROUPS] == ["주가지수", "외환", "채권", "상품"]
+    seen = []
+    for c in lx.CODES:                                    # 분류가 섞이지 않고 이어서 나온다
+        if not seen or seen[-1] != lx.GROUP[c]:
+            seen.append(lx.GROUP[c])
+    assert seen == ["주가지수", "외환", "채권", "상품"]
+    rows = scorer.aggregate([], now=NOW)
+    assert [r["group"] for r in rows][:1] == ["주가지수"] and rows[-1]["group"] == "상품"
+
+
+def test_dashboard_and_newsletter_show_group_headers():
+    import newsletter as nl
+    rows = scorer.aggregate([], now=NOW)
+    html = dashboard.render(dashboard.build_data([], rows, "keyword"))
+    assert "tr.group" in html and "lastGroup" in html
+    d = nl.build([], datetime(2026, 11, 30, tzinfo=timezone(timedelta(hours=9))),
+                 datetime(2026, 12, 7, tzinfo=timezone(timedelta(hours=9))))
+    h = nl.render_html(d)
+    assert h.index(">주가지수<") < h.index(">외환<") < h.index(">채권<") < h.index(">상품<")
+    assert "<채권>" in nl.render_text(d)

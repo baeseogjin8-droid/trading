@@ -86,6 +86,15 @@ def test_load_uses_fetcher_cache_and_reports_errors(tmp_path):
     assert len(calls) == n and data2["OIL"]["state"] == "above"
 
 
+def test_cache_refetched_when_instrument_added(tmp_path):
+    import json
+    now = datetime.fromtimestamp(T0 + 200 * DAY, timezone.utc)
+    (tmp_path / "c.json").write_text(json.dumps({"fetched_ts": now.timestamp(), "data": {"OIL": None}}))
+    calls = []
+    p.load(tmp_path / "c.json", now=now, fetcher=lambda s: calls.append(s) or chart([1.0] * 80))
+    assert len(calls) == len(p.SYMBOLS)
+
+
 def test_attach():
     rows = p.attach([{"code": "OIL"}, {"code": "CORN"}], {"OIL": None})
     assert rows[0]["ma_label"] == "–" and rows[1]["ma"] is None

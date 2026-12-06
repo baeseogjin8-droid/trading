@@ -112,6 +112,13 @@ class Store:
                 "VALUES (:news_id,:method,:scored_utc,:sentiment,:price_move,:instruments,:reason)",
                 [{**r, "instruments": json.dumps(r["instruments"], ensure_ascii=False)} for r in rows])
 
+    def clear_scores(self, method: str, since_utc: str) -> int:
+        """since 이후 기사 중 method 점수를 지운다 (종목을 추가한 뒤 다시 매길 때)."""
+        with self.db:
+            cur = self.db.execute("DELETE FROM scores WHERE method = ? AND news_id IN "
+                                  "(SELECT id FROM news WHERE published_utc >= ?)", (method, since_utc))
+        return cur.rowcount
+
     def prune(self, keep_days: int) -> int:
         cut = iso(utc_now() - timedelta(days=keep_days))
         with self.db:
