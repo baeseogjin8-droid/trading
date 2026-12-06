@@ -1,0 +1,14 @@
+[
+  {"name": "Google News", "lang": "ko", "url": "https://news.google.com/rss/search?q=%ED%95%B4%EC%99%B8%EC%84%A0%EB%AC%BC+OR+%EA%B5%AD%EC%A0%9C%EC%9C%A0%EA%B0%80+OR+%EB%89%B4%EC%9A%95%EC%A6%9D%EC%8B%9C+OR+%ED%99%98%EC%9C%A8+when:2d&hl=ko&gl=KR&ceid=KR:ko"},
+  {"name": "Google News", "lang": "en", "url": "https://news.google.com/rss/search?q=futures+(stocks+OR+oil+OR+gold+OR+dollar+OR+yen+OR+wheat+OR+corn)+when:2d&hl=en-US&gl=US&ceid=US:en"},
+  {"name": "Google News", "lang": "en", "url": "https://news.google.com/rss/search?q=(bitcoin+price+OR+%22silver+prices%22+OR+soybean+futures+OR+%22natural+gas+prices%22)+when:2d&hl=en-US&gl=US&ceid=US:en"},
+  {"name": "Google News", "lang": "ko", "url": "https://news.google.com/rss/search?q=%EB%B9%84%ED%8A%B8%EC%BD%94%EC%9D%B8+OR+%EC%9D%80%EA%B0%92+OR+%EB%8C%80%EB%91%90+OR+%EC%B2%9C%EC%97%B0%EA%B0%80%EC%8A%A4+when:2d&hl=ko&gl=KR&ceid=KR:ko"},
+  {"name": "Yahoo Finance", "lang": "en", "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EIXIC,%5EGSPC,%5EN225,%5EHSI,DX-Y.NYB,EURUSD%3DX,JPY%3DX,GC%3DF,CL%3DF,%5EVIX,ZC%3DF,ZW%3DF&region=US&lang=en-US"},
+  {"name": "Yahoo Finance", "lang": "en", "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=BTC-USD,ZS%3DF,SI%3DF,NG%3DF&region=US&lang=en-US"},
+  {"name": "Investing.com", "lang": "en", "url": "https://www.investing.com/rss/news_11.rss"},
+  {"name": "Investing.com", "lang": "en", "url": "https://www.investing.com/rss/news_14.rss"},
+  {"name": "Investing.com", "lang": "ko", "url": "https://kr.investing.com/rss/news_11.rss"},
+  {"name": "연합뉴스", "lang": "ko", "url": "https://www.yna.co.kr/rss/economy.xml"},
+  {"name": "연합뉴스", "lang": "ko", "url": "https://www.yna.co.kr/rss/market.xml"},
+  {"name": "연합뉴스", "lang": "ko", "url": "https://www.yna.co.kr/rss/international.xml"}
+]

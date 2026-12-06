@@ -1,0 +1,241 @@
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import collector as c  # noqa: E402
+import dashboard  # noqa: E402
+import lexicon as lx  # noqa: E402
+import scorer  # noqa: E402
+from store import Store, iso, to_kst  # noqa: E402
+
+NOW = datetime(2026, 12, 6, 0, 0, 0, tzinfo=timezone.utc)
+
+GOOGLE = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+<item><title>국제유가, 美 고용 감소에 이틀째 하락…브렌트유 91달러대 - 연합뉴스</title>
+<link>https://news.google.com/rss/articles/ABC?oc=5</link><pubDate>Fri, 04 Dec 2026 17:11:50 GMT</pubDate>
+<description>&lt;a href="x"&gt;국제유가, 美 고용 감소에 이틀째 하락…브렌트유 91달러대&lt;/a&gt;&amp;nbsp;&lt;font&gt;연합뉴스&lt;/font&gt;</description>
+<source url="https://www.yna.co.kr">연합뉴스</source></item>
+<item><title>국제유가, 美 고용 감소에 이틀째 하락…브렌트유 91달러대 - 다른매체</title>
+<link>https://news.google.com/rss/articles/DEF?oc=5</link><pubDate>Fri, 04 Dec 2026 17:12:00 GMT</pubDate>
+<source url="https://x.com">다른매체</source></item>
+</channel></rss>""".encode()
+
+INVESTING = b"""<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>
+<item><title>Gold Falls 2.7% as Dollar Hits 21-Month High</title><pubDate>2026-12-05 00:12:22</pubDate>
+<author>Reuters</author><link>https://www.investing.com/news/a-1?utm_source=rss</link></item></channel></rss>"""
+
+YNA = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><item>
+<title><![CDATA[뉴욕증시, 나스닥 2.4% 급락]]></title><link>https://www.yna.co.kr/view/AKR1</link>
+<pubDate>Sun, 6 Dec 2026 09:04:56 +0900</pubDate><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">홍길동</dc:creator>
+<description><![CDATA[(뉴욕=연합뉴스) 홍길동 특파원 = 뉴욕증시가 엔비디아 충격에 하락했다.]]></description></item></channel></rss>""".encode()
+
+ATOM = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Oil jumps</title>
+<link rel="alternate" href="https://ex.com/a"/><updated>2026-12-05T10:00:00Z</updated><summary>Crude rose 3%.</summary>
+<author><name>Ex</name></author></entry></feed>"""
+
+
+# ------------------------------------------------------------ 수집·정규화
+def test_google_item_fields_and_publisher_strip():
+    it = c.parse_feed(GOOGLE, "Google News", NOW)[0]
+    assert it["title"] == "국제유가, 美 고용 감소에 이틀째 하락…브렌트유 91달러대"
+    assert it["source"] == "연합뉴스" and it["feed"] == "Google News"
+    assert it["published_utc"] == "2026-12-04T17:11:50Z" and it["time_guessed"] == 0
+    assert it["summary"] == ""                                       # 설명 = 제목이면 비움
+    assert it["link_key"] == "https://news.google.com/rss/articles/ABC"   # oc 파라미터 제거
+    assert len(it["id"]) == 16
+
+
+def test_investing_naive_time_is_utc_and_tracking_removed():
+    it = c.parse_feed(INVESTING, "Investing.com", NOW)[0]
+    assert it["published_utc"] == "2026-12-05T00:12:22Z"
+    assert it["source"] == "Investing.com · Reuters"
+    assert "utm_source" not in it["link_key"]
+
+
+def test_yonhap_kst_to_utc_and_byline_removed():
+    it = c.parse_feed(YNA, "연합뉴스", NOW)[0]
+    assert it["published_utc"] == "2026-12-06T00:04:56Z"               # +0900 → UTC
+    assert it["summary"] == "뉴욕증시가 엔비디아 충격에 하락했다."
+    assert to_kst(it["published_utc"]) == "2026-12-06 09:04 KST"
+
+
+def test_atom_feed():
+    it = c.parse_feed(ATOM, "Ex", NOW)[0]
+    assert (it["title"], it["link"], it["published_utc"], it["summary"]) == \
+        ("Oil jumps", "https://ex.com/a", "2026-12-05T10:00:00Z", "Crude rose 3%.")
+
+
+def test_missing_time_uses_fetch_time_and_flags_it():
+    x = b'<rss><channel><item><title>No time here at all</title><link>https://a.com/x</link></item></channel></rss>'
+    it = c.parse_feed(x, "X", NOW)[0]
+    assert it["published_utc"] == iso(NOW) and it["time_guessed"] == 1
+
+
+def test_entity_declarations_rejected():
+    bomb = b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]><rss><channel></channel></rss>'
+    with pytest.raises(c.FeedError):
+        c.parse_feed(bomb, "X", NOW)
+
+
+def test_collect_dedups_same_title_across_publishers_and_survives_failures():
+    feeds = {"g": GOOGLE, "i": INVESTING}
+
+    def fake(url):
+        if url == "bad":
+            raise TimeoutError("timeout")
+        return feeds[url]
+    items, errors = c.collect([{"name": "Google News", "url": "g"}, {"name": "Investing.com", "url": "i"},
+                               {"name": "Bad", "url": "bad"}], fetcher=fake)
+    titles = [i["title"] for i in items]
+    assert titles.count("국제유가, 美 고용 감소에 이틀째 하락…브렌트유 91달러대") == 1   # 같은 제목 한 번만
+    assert len(errors) == 1 and "TimeoutError" in errors[0]
+    assert [i["published_utc"] for i in items] == sorted([i["published_utc"] for i in items], reverse=True)
+
+
+# ------------------------------------------------------------ 저장소
+def test_store_dedup_by_link_and_title_and_latest_order(tmp_path):
+    st = Store(tmp_path / "n.db")
+    items = c.parse_feed(INVESTING, "Investing.com", NOW) + c.parse_feed(YNA, "연합뉴스", NOW)
+    assert st.add(items) == 2
+    assert st.add(items) == 0                                         # 같은 링크
+    same_title = dict(items[0], id="zz", link="https://other.com/x", link_key="https://other.com/x")
+    assert st.add([same_title]) == 0                                  # 같은 제목
+    assert [r["feed"] for r in st.latest(10)] == ["연합뉴스", "Investing.com"]   # 최신순
+    st.close()
+
+
+# ------------------------------------------------------------ 점수
+def item(title, summary="", hours_ago=1, id_=None):
+    t = iso(NOW - timedelta(hours=hours_ago))
+    return {"id": id_ or title[:16], "title": title, "summary": summary, "link": "https://x/" + title[:8],
+            "source": "S", "published_utc": t}
+
+
+def test_keyword_score_direction_and_price_move():
+    s = scorer.keyword_score(item("국제유가, 美 고용 감소에 이틀째 하락…브렌트유 91달러대"))
+    assert s["instruments"]["OIL"] < 0 and s["price_move"] == 1
+    up = scorer.keyword_score(item("Nasdaq jumps 2% to record high"))
+    assert up["instruments"]["NASDAQ"] > 0
+
+
+@pytest.mark.parametrize("text,code", [
+    ("비트코인 10만달러 돌파", "BTC"), ("Bitcoin slides below $90,000", "BTC"), ("Crypto market rebounds", "BTC"),
+    ("Soybean futures climb on China demand", "SOY"), ("미국산 대두 수출 증가", "SOY"),
+    ("Silver crashes 6%", "SILVER"), ("국제 은값 급등", "SILVER"),
+    ("Natural gas prices jump on cold weather", "NATGAS"), ("유럽 천연가스 가격 하락", "NATGAS"), ("LNG 수입 늘어", "NATGAS")])
+def test_new_instruments_matched(text, code):
+    assert code in lx.instruments_in(text)
+
+
+def test_silver_not_matched_by_korean_particle():
+    assert "SILVER" not in lx.instruments_in("금은 가격이 올랐다")          # '금은'의 '은'은 조사
+    assert "SILVER" not in lx.instruments_in("시장은 시세 변동")
+
+
+def test_new_rows_order():
+    assert lx.CODES[lx.CODES.index("JPY") + 1: lx.CODES.index("GOLD")] == ["BTC", "SOY", "SILVER", "NATGAS"]
+
+
+def test_wheat_does_not_match_random_korean_mil():
+    assert "WHEAT" not in lx.instruments_in("비밀 협상 밀집 지역")
+    assert "WHEAT" in lx.instruments_in("국제 밀 가격 급등")
+
+
+def scored(title, inst, sentiment=0, move=0, hours_ago=1, id_=None):
+    d = item(title, hours_ago=hours_ago, id_=id_)
+    d.update(instruments=inst, sentiment=sentiment, price_move=move, reason="근거:" + title, method="keyword")
+    return d
+
+
+def test_aggregate_buy_sell_hold_keyfactor_and_window():
+    items = [scored(f"oil up {i}", {"OIL": 80}, move=1, id_=f"o{i}") for i in range(4)] + \
+            [scored("gold slump big", {"GOLD": -90}, move=1, id_="g1"), scored("gold slump again", {"GOLD": -70}, id_="g2"),
+             scored("gold fell more", {"GOLD": -80}, move=1, id_="g3"),
+             scored("old nasdaq", {"NASDAQ": 90}, hours_ago=60, id_="n1")]
+    rows = {r["code"]: r for r in scorer.aggregate(items, now=NOW)}
+    assert rows["OIL"]["action"] == "buy" and rows["OIL"]["score"] >= 30
+    assert rows["GOLD"]["action"] == "sell" and rows["GOLD"]["key_factor"] == "gold slump big"
+    assert rows["GOLD"]["reason"] == "근거:gold slump big"
+    assert rows["NASDAQ"]["action"] == "hold" and rows["NASDAQ"]["reason"] == "관련 뉴스 없음"   # 48시간 밖
+    assert [r["code"] for r in scorer.aggregate(items, now=NOW)] == lx.CODES
+
+
+def test_single_weak_item_stays_hold_low_confidence():
+    rows = {r["code"]: r for r in scorer.aggregate([scored("corn edges up", {"CORN": 40}, hours_ago=20)], now=NOW)}
+    assert rows["CORN"]["action"] == "hold" and rows["CORN"]["confidence"] < 30
+
+
+def test_conflicting_news_lower_confidence():
+    agree = [scored(f"a{i}", {"OIL": 70}, id_=f"a{i}") for i in range(4)]
+    mixed = [scored(f"m{i}", {"OIL": 70 if i % 2 else -70}, id_=f"m{i}") for i in range(4)]
+    ca = scorer.aggregate(agree, now=NOW)[lx.CODES.index("OIL")]["confidence"]
+    cm = scorer.aggregate(mixed, now=NOW)[lx.CODES.index("OIL")]["confidence"]
+    assert ca > cm
+
+
+# ------------------------------------------------------------ Claude 점수 (가짜 클라이언트)
+class FakeClient:
+    def __init__(self, payload=None, refuse=False):
+        self.payload, self.refuse, self.calls = payload, refuse, []
+        self.beta = NS(messages=NS(create=self._create))
+        self.messages = NS(create=self._create)
+
+    def _create(self, **kw):
+        self.calls.append(kw)
+        if self.refuse:
+            return NS(stop_reason="refusal", content=[])
+        return NS(stop_reason="end_turn", content=[NS(type="text", text=json.dumps(self.payload))])
+
+
+def test_claude_scores_parse_clamp_and_missing_item_fallback():
+    pytest.importorskip("anthropic")
+    a, b = item("Iran tension lifts crude", id_="A"), item("Nasdaq jumps 2%", id_="B")
+    payload = {"items": [
+        {"id": "A", "sentiment": -30, "price_move": False, "instruments": [{"code": "OIL", "score": 150}],
+         "reason": "공급 우려"}]}                                       # B는 응답에서 빠짐
+    fc = FakeClient(payload)
+    rows, warns = scorer.claude_scores([a, b], client=fc)
+    ra, rb = rows
+    assert ra["method"] == "claude" and ra["instruments"] == {"OIL": 100} and ra["reason"] == "공급 우려"
+    assert rb["method"] == "keyword" and rb["instruments"]["NASDAQ"] > 0
+    assert "place" not in fc.calls[0]["output_config"]["format"]["schema"]["properties"]["items"]["items"]["properties"]
+    req = fc.calls[0]
+    assert req["model"] == "claude-opus-5-5" and req["output_config"]["format"]["type"] == "json_schema"
+    assert req["fallbacks"] == "default"
+
+
+def test_claude_refusal_falls_back_to_keyword():
+    pytest.importorskip("anthropic")
+    rows, _ = scorer.claude_scores([item("Nasdaq jumps 2%", id_="A")], client=FakeClient(refuse=True))
+    assert rows[0]["method"] == "keyword" and rows[0]["instruments"]["NASDAQ"] > 0
+
+
+# ------------------------------------------------------------ 대시보드
+def test_dashboard_no_globe_and_script_safe():
+    items = [scored("</script><b>x", {"OIL": 50}, sentiment=40), scored("plain", {}, sentiment=-40)]
+    data = dashboard.build_data(items, scorer.aggregate(items, now=NOW), "keyword")
+    assert "pins" not in data and len(data["news"]) == 2
+    html = dashboard.render(data)
+    assert "</script><b>" not in html and "<\\/script>" in html
+    assert "globe" not in html.lower() and "unpkg" not in html                # 외부 라이브러리 없음
+
+
+def test_store_works_with_db_created_by_globe_version(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.executescript("CREATE TABLE scores (news_id TEXT PRIMARY KEY, method TEXT NOT NULL, scored_utc TEXT NOT NULL,"
+                      " sentiment INTEGER NOT NULL, price_move INTEGER NOT NULL, instruments TEXT NOT NULL,"
+                      " place TEXT NOT NULL DEFAULT '', lat REAL, lon REAL, reason TEXT NOT NULL DEFAULT '');")
+    con.close()
+    st = Store(db)
+    st.add(c.parse_feed(INVESTING, "Investing.com", NOW))
+    it = st.latest(1)[0]
+    st.save_scores([scorer.keyword_score(it)])
+    assert st.latest(1)[0]["method"] == "keyword"
+    st.close()

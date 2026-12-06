@@ -1,0 +1,91 @@
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import prices as p  # noqa: E402
+
+DAY = 86400
+T0 = 1_780_000_000          # 기준 타임스탬프
+
+
+def chart(closes, start=None, end=None, gmtoffset=0):
+    ts = [T0 + i * DAY for i in range(len(closes))]
+    meta = {"gmtoffset": gmtoffset}
+    if start is not None:
+        meta["currentTradingPeriod"] = {"regular": {"start": start, "end": end}}
+    return {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [{"close": closes}]}}]}}
+
+
+def series(vals):
+    return [(f"d{i:03d}", v) for i, v in enumerate(vals)]
+
+
+def test_golden_cross_on_last_bar():
+    # 내려가 있다가 크게 올라 마지막 봉에서 MA20이 MA55를 넘을 때까지 봉을 더한다
+    s = series([100.0] * 55 + [90.0] * 20)
+    m0 = p.ma_cross(s)
+    assert m0["state"] == "below"
+    for _ in range(40):
+        s.append((f"x{len(s)}", 130.0))
+        m = p.ma_cross(s)
+        if m["recent"] and m["recent"]["bars_ago"] == 0:
+            break
+    assert m["cross_today"] and m["recent"]["type"] == "golden" and m["state"] == "above"
+    assert p.label(m).startswith("▲ 20/55 상향돌파")
+
+
+def test_dead_cross_recent_and_label_with_bars_ago():
+    s = series([100.0] * 55 + [110.0] * 25)
+    for _ in range(60):
+        s.append((f"y{len(s)}", 80.0))
+        m = p.ma_cross(s)
+        if m["recent"]:
+            break
+    s += [(f"z{i}", 80.0) for i in range(2)]
+    m = p.ma_cross(s)
+    assert m["recent"]["type"] == "dead" and m["recent"]["bars_ago"] == 2 and not m["cross_today"]
+    assert "하향돌파" in p.label(m) and "2봉 전" in p.label(m)
+
+
+def test_no_recent_cross_shows_state_and_gap():
+    s = series([100.0 + i * 0.1 for i in range(100)])                  # 꾸준한 상승
+    m = p.ma_cross(s)
+    assert m["recent"] is None and m["state"] == "above" and m["gap_pct"] > 0
+    assert p.label(m).startswith("20>55 (+")
+
+
+def test_too_short_series():
+    assert p.ma_cross(series([1.0] * 55)) is None and p.label(None) == "–"
+
+
+def test_incomplete_last_bar_dropped_during_session():
+    c = chart([1.0, 2.0, 3.0], start=T0 + 2 * DAY - 10, end=T0 + 2 * DAY + 3600)
+    assert [x[1] for x in p.closes(c, now_ts=T0 + 2 * DAY + 60)] == [1.0, 2.0]       # 장중
+    assert [x[1] for x in p.closes(c, now_ts=T0 + 2 * DAY + 7200)] == [1.0, 2.0, 3.0]  # 장 마감 후
+
+
+def test_none_closes_skipped():
+    assert [x[1] for x in p.closes(chart([1.0, None, 3.0]), now_ts=0)] == [1.0, 3.0]
+
+
+def test_load_uses_fetcher_cache_and_reports_errors(tmp_path):
+    calls = []
+
+    def fake(sym):
+        calls.append(sym)
+        if sym == "NG=F":
+            raise TimeoutError()
+        return chart([100.0 + i for i in range(80)])
+    now = datetime.fromtimestamp(T0 + 200 * DAY, timezone.utc)
+    data, errs = p.load(tmp_path / "c.json", now=now, fetcher=fake)
+    assert data["OIL"]["symbol"] == "CL=F" and data["OIL"]["state"] == "above"
+    assert data["NATGAS"] is None and errs == ["NG=F: TimeoutError"]
+    n = len(calls)
+    data2, _ = p.load(tmp_path / "c.json", now=now, fetcher=fake)     # 1시간 캐시
+    assert len(calls) == n and data2["OIL"]["state"] == "above"
+
+
+def test_attach():
+    rows = p.attach([{"code": "OIL"}, {"code": "CORN"}], {"OIL": None})
+    assert rows[0]["ma_label"] == "–" and rows[1]["ma"] is None
