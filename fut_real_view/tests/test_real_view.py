@@ -65,4 +65,13 @@ def test_report_masks_account_and_skips_empty_currencies():
 
 def test_report_no_data():
     text = rv.report({"account": "", "balances": [], "positions": []})
-    assert "(응답에 없음)" in text and "잔고 데이터 없음" in text and "보유 포지션 없음" in text
+    assert "(응답에 없음)" in text and "통화별 잔고(CIDBQ03000) 없음" in text and "보유 포지션 없음" in text
+
+
+def test_report_shows_krw_deposit_from_cidbq05300():
+    # 2026-12-03 실계좌: CIDBQ03000은 비고 CIDBQ05300에만 KRW 1,332
+    text = rv.report({"account": "00455702226", "balances": [], "positions": [],
+                      "deposits": [{"cur": "KRW", "deposit": 1332, "orderable": 1332, "withdrawable": 1332,
+                                    "eval_pnl": 0, "margin": 0}]})
+    assert " KRW  예수금 1,332 · 주문가능 1,332 · 인출가능 1,332" in text
+    assert "*******2226" in text
