@@ -94,15 +94,15 @@ def cmd_score(st: Store, a) -> int:
     if a.json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
         return 0
-    print(f"{'종목':<8}{'Score':>6}  {'Action':<5} {'conf':>4}  {'20/55 (일봉 종가)':<26} reason / Key-factor")
+    print(f"{'종목':<8}{'Score':>6}  {'Action':<5} {'conf':>4}  {'20/55 (일봉 종가)':<26} {'3/5 (단기)':<24} reason / Key-factor")
     last_group = None
     for r in rows:
         if r["group"] != last_group:
             last_group = r["group"]
             print(f"── {last_group}")
-        print(f"{r['name']:<8}{r['score']:>+6}  {r['action']:<5} {r['confidence']:>4}  {r['ma_label']:<26} {r['reason']}")
+        print(f"{r['name']:<8}{r['score']:>+6}  {r['action']:<5} {r['confidence']:>4}  {r['ma_label']:<26} {r['ma_s_label']:<24} {r['reason']}")
         if r["key_factor"]:
-            print(f"{'':<54}↳ {r['key_factor']}")
+            print(f"{'':<79}↳ {r['key_factor']}")
     return 0
 
 

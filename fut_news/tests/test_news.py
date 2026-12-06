@@ -190,6 +190,20 @@ def test_new_rows_order():
     assert [lx.GROUP[c] for c in ("BTC", "SOY", "SILVER", "NATGAS")] == ["외환", "상품", "상품", "상품"]
 
 
+@pytest.mark.parametrize("text", ["상하이종합지수 1% 상승", "중국증시, 부양책 기대에 반등", "Shanghai Composite closes higher",
+                                  "China stocks rally on stimulus", "CSI 300 slips", "중국 경제 둔화 우려",
+                                  "China's economy grew 4.8%", "A주 외국인 매수"])
+def test_china_index_matches_mainland_news(text):
+    assert "CHINA" in lx.instruments_in(text)
+
+
+def test_hong_kong_index_replaced_by_china():
+    assert "HSI" not in lx.CODES and lx.CODES[4] == "CHINA" and lx.GROUP["CHINA"] == "주가지수"
+    assert "CHINA" not in lx.instruments_in("항셍지수 2% 하락")                 # 홍콩 지수 기사는 더 이상 묶지 않음
+    import prices
+    assert prices.SYMBOLS["CHINA"] == "000001.SS"
+
+
 def test_wheat_does_not_match_random_korean_mil():
     assert "WHEAT" not in lx.instruments_in("비밀 협상 밀집 지역")
     assert "WHEAT" in lx.instruments_in("국제 밀 가격 급등")

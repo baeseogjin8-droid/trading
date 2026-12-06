@@ -14,7 +14,7 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
     ("SPX", "S&P", r"S&P|에스앤피|뉴욕증시|미국 증시|월가|wall street|\bdow\b|다우"),
     ("STOXX", "유로스톡스50", r"유로스톡스|유로 스톡스|euro ?stoxx|\bstoxx(?: ?50| ?600)?\b|유럽 ?증시|european (?:stocks|shares|equities|markets?)|\bDAX\b|닥스|CAC ?40|FTSE ?100"),
     ("NIKKEI", "니케이", r"니케이|닛케이|nikkei|일본 증시|도쿄증시|topix"),
-    ("HSI", "홍콩지수", r"항셍|hang seng|홍콩 증시|홍콩증시|hong kong stocks?|\bHSI\b|중국 증시|H주"),
+    ("CHINA", "중국(상하이종합)", r"상하이종합|상해종합|상하이 ?증시|상하이지수|shanghai composite|\bSSE\b|CSI ?300|선전 ?(?:성분|증시)|shenzhen|중국 ?증시|china(?:'s)? stocks?|chinese (?:stocks|shares|equities)|A주|a-shares|중국 ?경제|china'?s economy|chinese economy|중국 (?:GDP|PMI|경기|부양책)|china (?:gdp|pmi|stimulus)"),
     ("VIX", "빅스", r"\bVIX\b|빅스|변동성 ?지수|volatility index|공포 ?지수"),
     # ---- 외환
     ("DXY", "달러인덱스", r"달러인덱스|달러 인덱스|dollar index|\bDXY\b|달러화|달러 강세|달러 약세|greenback|\bdollar\b|강달러|약달러"),
@@ -37,7 +37,7 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
 CODES = [c for c, _, _ in INSTRUMENTS]
 # 표의 분류 (주가지수 → 외환 → 채권 → 상품). 빅스는 주가지수 변동성이라 주가지수, 비트코인은 외환에 둔다.
 GROUPS: list[tuple[str, list[str]]] = [
-    ('주가지수', ['NASDAQ', 'SPX', 'STOXX', 'NIKKEI', 'HSI', 'VIX']),
+    ('주가지수', ['NASDAQ', 'SPX', 'STOXX', 'NIKKEI', 'CHINA', 'VIX']),
     ('외환', ['DXY', 'EUR', 'JPY', 'BTC']),
     ('채권', ['UST2', 'UST5', 'UST10']),
     ('상품', ['GOLD', 'SILVER', 'OIL', 'NATGAS', 'CORN', 'WHEAT', 'SOY']),

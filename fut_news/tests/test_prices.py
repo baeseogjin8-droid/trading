@@ -79,17 +79,19 @@ def test_load_uses_fetcher_cache_and_reports_errors(tmp_path):
         return chart([100.0 + i for i in range(80)])
     now = datetime.fromtimestamp(T0 + 200 * DAY, timezone.utc)
     data, errs = p.load(tmp_path / "c.json", now=now, fetcher=fake)
-    assert data["OIL"]["symbol"] == "CL=F" and data["OIL"]["state"] == "above"
+    assert data["OIL"]["long"]["symbol"] == "CL=F" and data["OIL"]["long"]["state"] == "above"
+    assert (data["OIL"]["short"]["short"], data["OIL"]["short"]["long"]) == (3, 5)
     assert data["NATGAS"] is None and errs == ["NG=F: TimeoutError"]
     n = len(calls)
     data2, _ = p.load(tmp_path / "c.json", now=now, fetcher=fake)     # 1시간 캐시
-    assert len(calls) == n and data2["OIL"]["state"] == "above"
+    assert len(calls) == n and data2["OIL"]["long"]["state"] == "above"
 
 
 def test_cache_refetched_when_instrument_added(tmp_path):
     import json
     now = datetime.fromtimestamp(T0 + 200 * DAY, timezone.utc)
-    (tmp_path / "c.json").write_text(json.dumps({"fetched_ts": now.timestamp(), "data": {"OIL": None}}))
+    (tmp_path / "c.json").write_text(json.dumps({"v": p.CACHE_VERSION, "fetched_ts": now.timestamp(),
+                                                 "data": {"OIL": None}}))
     calls = []
     p.load(tmp_path / "c.json", now=now, fetcher=lambda s: calls.append(s) or chart([1.0] * 80))
     assert len(calls) == len(p.SYMBOLS)
@@ -97,4 +99,30 @@ def test_cache_refetched_when_instrument_added(tmp_path):
 
 def test_attach():
     rows = p.attach([{"code": "OIL"}, {"code": "CORN"}], {"OIL": None})
-    assert rows[0]["ma_label"] == "–" and rows[1]["ma"] is None
+    assert rows[0]["ma_label"] == "–" and rows[1]["ma"] is None and rows[1]["ma_s_label"] == "–"
+
+
+def test_old_cache_format_is_refetched(tmp_path):
+    import json
+    now = datetime.fromtimestamp(T0 + 200 * DAY, timezone.utc)
+    old = {code: {"state": "above"} for code in p.SYMBOLS}          # v1: 버전 키 없음
+    (tmp_path / "c.json").write_text(json.dumps({"fetched_ts": now.timestamp(), "data": old}))
+    calls = []
+    p.load(tmp_path / "c.json", now=now, fetcher=lambda s: calls.append(s) or chart([1.0] * 80))
+    assert len(calls) == len(p.SYMBOLS)
+
+
+def test_short_pair_3_5_cross_and_label():
+    s = series([100.0] * 10 + [90.0, 89.0, 88.0, 87.0, 86.0])      # 내려가 3일선 < 5일선
+    assert p.ma_cross(s, 3, 5, 3)["state"] == "below"
+    s.append(("up1", 120.0))                                        # 하루 급등 → 3일선이 5일선 위로
+    m = p.ma_cross(s, 3, 5, 3)
+    assert m["cross_today"] and m["recent"]["type"] == "golden"
+    assert p.label(m).startswith("▲ 3/5 상향돌파")
+    s += [("f1", 120.0), ("f2", 120.0), ("f3", 120.0)]               # 3봉이 지나면 교차 표시 사라짐
+    m = p.ma_cross(s, 3, 5, 3)
+    assert m["recent"] is None and p.label(m).startswith("3>5 (+")
+
+
+def test_pairs_defaults():
+    assert p.PAIRS == {"long": (20, 55, 5), "short": (3, 5, 3)}

@@ -123,19 +123,20 @@ def render_html(d: dict) -> str:
     for r in d["rows"]:
         if r.get("group") != last_group:                  # 분류 제목 줄
             last_group = r.get("group")
-            rows.append(f'<tr><td colspan="7" style="padding:12px 8px 4px;font-size:12px;font-weight:bold;'
+            rows.append(f'<tr><td colspan="8" style="padding:12px 8px 4px;font-size:12px;font-weight:bold;'
                         f'color:{C["link"]};border-bottom:1px solid {C["line"]}">{_e(last_group)}</td></tr>')
         bg, fg = ACT[r["action"]]
         kf = _a(r["key_link"], r["key_factor"]) if r["key_factor"] else f'<span style="color:{C["muted"]}">–</span>'
-        ma, lab = r.get("ma"), r.get("ma_label", "–")
-        ma_col = (C["pos"] if ma["recent"]["type"] == "golden" else C["neg"]) if ma and ma.get("recent") else C["muted"]
+        def ma_td(ma, lab):
+            col = (C["pos"] if ma["recent"]["type"] == "golden" else C["neg"]) if ma and ma.get("recent") else C["muted"]
+            return f'<td {td}><span style="color:{col};white-space:nowrap">{_e(lab)}</span></td>'
         rows.append(
             f'<tr><td {td}><b>{_e(r["name"])}</b></td>'
             f'<td {td} align="right"><b style="color:{_tone(r["score"])}">{_sgn(r["score"])}</b></td>'
             f'<td {td}><span style="background:{bg};color:{fg};border-radius:4px;padding:1px 6px;font-size:12px;'
             f'font-weight:bold">{r["action"]}</span></td>'
             f'<td {td} align="right">{r["confidence"]}</td>'
-            f'<td {td}><span style="color:{ma_col};white-space:nowrap">{_e(lab)}</span></td>'
+            f'{ma_td(r.get("ma"), r.get("ma_label", "–"))}{ma_td(r.get("ma_s"), r.get("ma_s_label", "–"))}'
             f'<td {td}>{_e(r["reason"])}</td><td {td}>{kf}</td></tr>')
     per_inst = []
     for r in d["rows"]:
@@ -161,7 +162,7 @@ def render_html(d: dict) -> str:
 <p style="margin:0;color:{C["muted"]};font-size:12px">해외선물 주간 뉴스레터</p>
 <h1 style="font-size:22px;margin:4px 0 6px">{_e(d["start"])} ~ {_e(d["end"])} 주간 정리</h1>
 <p style="margin:0;color:{C["muted"]};font-size:13px">뉴스 {d["count"]}건 · 점수 {d["scored"]}건 · 점수 방식 {_e(d["method"])} · 시각은 한국시간</p>
-{section("이번 주 종목별 판단", f'<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><tr><th {th}>종목</th><th {th}>Score</th><th {th}>Action</th><th {th}>conf</th><th {th}>20/55일선</th><th {th}>reason</th><th {th}>Key-factor</th></tr>{"".join(rows)}</table>')}
+{section("이번 주 종목별 판단", f'<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><tr><th {th}>종목</th><th {th}>Score</th><th {th}>Action</th><th {th}>conf</th><th {th}>20/55일선</th><th {th}>3/5일선</th><th {th}>reason</th><th {th}>Key-factor</th></tr>{"".join(rows)}</table>')}
 {section("가격 변동을 설명한 주요 뉴스", ul(d["moves"], "이번 주 가격 변동 기사 없음"))}
 {section("많이 보도된 뉴스", ul(d["popular"], "뉴스 없음"))}
 {section("종목별 주요 뉴스", "".join(per_inst) or f'<p style="color:{C["muted"]}">관련 뉴스 없음</p>')}
@@ -180,7 +181,7 @@ def render_text(d: dict) -> str:
             last_group = r.get("group")
             out.append(f"  <{last_group}>")
         out.append(f"- {r['name']}: {_sgn(r['score'])} {r['action']} (conf {r['confidence']}) "
-                   f"[{r.get('ma_label', '–')}] {r['reason']}")
+                   f"[{r.get('ma_label', '–')} | {r.get('ma_s_label', '–')}] {r['reason']}")
         if r["key_factor"]:
             out.append(f"    Key-factor: {r['key_factor']}  {r['key_link']}")
     for title, lst in (("가격 변동을 설명한 주요 뉴스", d["moves"]), ("많이 보도된 뉴스", d["popular"])):
