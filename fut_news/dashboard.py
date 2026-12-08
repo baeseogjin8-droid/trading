@@ -1,6 +1,6 @@
 """확인용 대시보드 (정적 HTML 1개, 데이터 내장, 외부 라이브러리 없음).
 
-- 종목 표 (Score, Action, confidence, 20/55일선 교차, reason, Key-factor). 행을 누르면 관련 뉴스(가격변동 기사 표시).
+- 종목 표 (Score, Action, confidence, 20/55일선·3/5일선 교차, 10일 추세선(고점·저점), reason, Key-factor). 행을 누르면 관련 뉴스(가격변동 기사 표시).
 - 최신 뉴스 목록 (점수·출처·시각·짧은 설명).
 - 시각은 UTC로 내장하고 브라우저에서 한국시간(Asia/Seoul)으로 바꿔 보여준다.
 """
@@ -46,6 +46,7 @@ h2{font-size:14px;margin:20px 0 8px;color:var(--muted);font-weight:600}
 table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 th{font-size:12px;color:var(--muted);font-weight:600}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.group td{padding:14px 8px 4px;font-size:12px;font-weight:700;color:var(--link);border-bottom:1px solid var(--line);letter-spacing:.02em}
 tr.inst{cursor:pointer}tr.inst:hover{background:#ffffff08}
 .act{display:inline-block;min-width:44px;text-align:center;border-radius:5px;padding:1px 6px;font-size:12px;font-weight:600}
 .buy{background:#2fbf7126;color:var(--pos)}.sell{background:#f0565c26;color:var(--neg)}.hold{background:#9aa4b21f;color:var(--neu)}
@@ -61,7 +62,7 @@ tr.detail td{background:#ffffff05;padding:4px 8px 10px 22px}tr.detail ul{margin:
 <header><h1>해외선물 뉴스 감성 대시보드</h1><div class="meta" id="meta"></div></header>
 <main>
   <h2>종목별 판단 <span class="sub">— 행을 누르면 관련 뉴스</span></h2>
-  <table id="inst"><thead><tr><th>종목</th><th class="num">Score</th><th>Action</th><th>confidence</th><th>20/55일선 <span class="sub">(일봉 종가)</span></th><th>reason</th><th>Key-factor</th></tr></thead><tbody></tbody></table>
+  <table id="inst"><thead><tr><th>종목</th><th class="num">Score</th><th>Action</th><th>confidence</th><th>20/55일선 <span class="sub">(일봉 종가)</span></th><th>3/5일선 <span class="sub">(단기)</span></th><th>10일 추세선 <span class="sub">(고점·저점)</span></th><th>reason</th><th>Key-factor</th></tr></thead><tbody></tbody></table>
   <h2>최신 뉴스</h2><div id="news"></div>
 </main>
 <script id="data" type="application/json">__DATA__</script>
@@ -73,30 +74,46 @@ const tone = s => s == null ? 'neu' : s >= 15 ? 'pos' : s <= -15 ? 'neg' : 'neu'
 const sgn = s => s == null ? '–' : (s > 0 ? '+' : '') + s;
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : '#';
 const link = (u, t) => `<a href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${esc(t)}</a>`;
-// 20/55일선: 최근 교차가 있으면 색으로 강조, 없으면 현재 위/아래와 간격
+// 20/55·3/5일선: 최근 교차가 있으면 색으로 강조, 없으면 현재 위/아래와 간격
 const maCell = (m, lab) => {
   if (!m) return '<span class="sub">–</span>';
-  const tip = `${m.symbol} ${m.date} 종가 ${m.close} · MA20 ${m.ma20.toFixed(4)} · MA55 ${m.ma55.toFixed(4)}`;
+  const tip = `${m.symbol} ${m.date} 종가 ${m.close} · MA${m.short} ${m.ma_s.toFixed(4)} · MA${m.long} ${m.ma_l.toFixed(4)}`;
   const cls = m.recent ? (m.recent.type === 'golden' ? 'pos' : 'neg') : 'sub';
   const w = m.recent && m.recent.bars_ago === 0 ? ' style="font-weight:700"' : '';
   return `<span class="${cls}"${w} title="${esc(tip)}">${esc(lab)}</span>`;
+};
+// 10일 추세선: 고가·저가 직선이 둘 다 오르면 상승(초록), 둘 다 내리면 하락(빨강), 엇갈리면 횡보
+const trendCell = (t, lab) => {
+  if (!t) return '<span class="sub">–</span>';
+  const cls = {up: 'pos', down: 'neg'}[t.state] || 'sub';
+  const tip = `${t.from} ~ ${t.date} (${t.bars}봉) 고가 추세선 ${t.hi_pct.toFixed(2)}% · 저가 추세선 ${t.lo_pct.toFixed(2)}%`;
+  return `<span class="${cls}" title="${esc(tip)}">${esc(lab)}</span>`;
 };
 
 document.getElementById('meta').textContent =
   `생성 ${KST(D.generated_utc)} · 점수 방식 ${D.method === 'claude' ? 'Claude AI' : '키워드(규칙)'} · 뉴스 ${D.news.length}건 · 최근 48시간 기준`;
 
 const tb = document.querySelector('#inst tbody');
+let lastGroup = null;
 D.rows.forEach(r => {
+  if (r.group !== lastGroup) {           // 분류 제목 줄 (주가지수 / 외환 / 채권 / 상품)
+    lastGroup = r.group;
+    const gh = document.createElement('tr'); gh.className = 'group';
+    gh.innerHTML = `<td colspan="9">${esc(r.group)}</td>`;
+    tb.append(gh);
+  }
   const tr = document.createElement('tr'); tr.className = 'inst';
   tr.innerHTML = `<td><b>${esc(r.name)}</b> <span class="sub">${esc(r.code)}</span></td>
     <td class="num ${tone(r.score)}">${sgn(r.score)}</td>
     <td><span class="act ${esc(r.action)}">${esc(r.action)}</span></td>
     <td class="num">${r.confidence}<span class="bar"><i style="width:${Number(r.confidence) || 0}%"></i></span></td>
     <td>${maCell(r.ma, r.ma_label)}</td>
+    <td>${maCell(r.ma_s, r.ma_s_label)}</td>
+    <td>${trendCell(r.trend, r.trend_label)}</td>
     <td>${esc(r.reason)}</td>
     <td>${r.key_factor ? link(r.key_link, r.key_factor) : '<span class="sub">–</span>'}</td>`;
   const dt = document.createElement('tr'); dt.className = 'detail'; dt.hidden = true;
-  dt.innerHTML = `<td colspan="7">${r.news.length ? '<ul>' + r.news.map(n =>
+  dt.innerHTML = `<td colspan="9">${r.news.length ? '<ul>' + r.news.map(n =>
      `<li><span class="${tone(n.score)}">${sgn(n.score)}</span> ${link(n.link, n.title)}
       ${n.price_move ? '<span class="tag">가격변동</span>' : ''} <span class="sub">${esc(n.source)} · ${KST(n.published_utc)}</span></li>`).join('') + '</ul>'
      : '<span class="sub">최근 48시간 관련 뉴스 없음</span>'}</td>`;
