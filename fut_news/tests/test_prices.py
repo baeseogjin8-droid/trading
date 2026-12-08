@@ -126,3 +126,39 @@ def test_short_pair_3_5_cross_and_label():
 
 def test_pairs_defaults():
     assert p.PAIRS == {"long": (20, 55, 5), "short": (3, 5, 3)}
+
+
+def hl(highs, lows):
+    return [(f"d{i:03d}", h, lo, (h + lo) / 2) for i, (h, lo) in enumerate(zip(highs, lows))]
+
+
+def test_trend_up_down_side():
+    up = p.trend(hl([110 + i for i in range(10)], [100 + i for i in range(10)]))       # 고점↑ 저점↑
+    assert up["state"] == "up" and up["hi_pct"] > 0 and up["lo_pct"] > 0
+    assert p.trend_label(up) == "▲ 상승"
+    down = p.trend(hl([110 - i for i in range(10)], [100 - i for i in range(10)]))     # 고점↓ 저점↓
+    assert down["state"] == "down" and p.trend_label(down).startswith("▼ 하락")
+    wide = p.trend(hl([110 + i for i in range(10)], [100 - i for i in range(10)]))     # 고점↑ 저점↓ (엇갈림)
+    assert wide["state"] == "side" and p.trend_label(wide).startswith("– 횡보")
+
+
+def test_trend_uses_last_10_bars_only():
+    b = hl([200 - i for i in range(20)] + [110 + i for i in range(10)],
+           [190 - i for i in range(20)] + [100 + i for i in range(10)])
+    t = p.trend(b)
+    assert t["state"] == "up" and t["from"] == "d020"
+    assert p.trend(b[:9]) is None and p.trend_label(None) == "–"
+
+
+def test_bars_reads_high_low_and_falls_back_to_close():
+    c = chart([1.0, 2.0])
+    c["chart"]["result"][0]["indicators"]["quote"][0].update(high=[1.5, None], low=[0.5, 1.8])
+    assert [x[1:] for x in p.bars(c, now_ts=0)] == [(1.5, 0.5, 1.0), (2.0, 1.8, 2.0)]
+
+
+def test_load_includes_trend(tmp_path):
+    now = datetime.fromtimestamp(T0 + 200 * DAY, timezone.utc)
+    data, _ = p.load(tmp_path / "c.json", now=now, fetcher=lambda s: chart([100.0 + i for i in range(80)]))
+    assert data["OIL"]["trend"]["state"] == "up"
+    rows = p.attach([{"code": "OIL"}], data)
+    assert rows[0]["trend_label"].startswith("▲ 상승")
