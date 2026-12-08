@@ -1,8 +1,0 @@
-programgarden-finance>=3.0.0   # LS증권 Open API 표준 라이브러리 (finance_guide.md)
-requests>=2.31
-pandas>=2.1
-numpy>=1.26
-python-dotenv>=1.0
-pyyaml>=6.0
-matplotlib>=3.8
-pytest>=8.0
