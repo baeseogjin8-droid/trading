@@ -7,6 +7,15 @@ from __future__ import annotations
 
 import re
 
+# '대두'는 '문제가 떠오르다'(안전성 문제 대두, 우려 대두)로도 쓰여, 곡물 문맥일 때만 인정한다
+_SOY_KO = (
+    r"대두(?:유|박)(?![가-힣]{2})"
+    r"|(?<!우려 )(?<!문제 )(?<!이슈 )(?<!가능성 )(?<!론 )(?<!설 )"
+    r"대두(?:는|가|도)?,? ?(?:가격|선물|값|시세|수출|수입|생산|재배|작황|수확|재고|수요|공급|농가|구매|매입|관세|급등|급락|상승|하락|강세|약세|반등)"
+    r"|(?:옥수수|소맥|밀|원당|커피|면화)(?:[·,/]| 및 |와 |과 | ) ?대두|대두(?:[·,/]| 및 |와 ) ?(?:옥수수|소맥|밀|원당|커피|면화)"
+    r"|(?:미국산|브라질산|아르헨티나산|국제|시카고|CBOT) ?대두"
+)
+
 # (코드, 표시 이름, 관련 기사 판별 정규식 — 대소문자 무시)
 INSTRUMENTS: list[tuple[str, str, str]] = [
     # ---- 주가지수
@@ -15,7 +24,7 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
     ("STOXX", "유로스톡스50", r"유로스톡스|유로 스톡스|euro ?stoxx|\bstoxx(?: ?50| ?600)?\b|유럽 ?증시|european (?:stocks|shares|equities|markets?)|\bDAX\b|닥스|CAC ?40|FTSE ?100"),
     ("NIKKEI", "니케이", r"니케이|닛케이|nikkei|일본 증시|도쿄증시|topix"),
     ("CHINA", "중국(상하이종합)", r"상하이종합|상해종합|상하이 ?증시|상하이지수|shanghai composite|\bSSE\b|CSI ?300|선전 ?(?:성분|증시)|shenzhen|중국 ?증시|china(?:'s)? stocks?|chinese (?:stocks|shares|equities)|A주|a-shares|중국 ?경제|china'?s economy|chinese economy|중국 (?:GDP|PMI|경기|부양책)|china (?:gdp|pmi|stimulus)"),
-    ("VIX", "빅스", r"\bVIX\b|빅스|변동성 ?지수|volatility index|공포 ?지수"),
+    ("VIX", "빅스", r"\bVIX\b(?!.*tokenized)|빅스(?!텝|비)|변동성 ?지수|volatility index|공포 ?지수"),
     # ---- 외환
     ("DXY", "달러인덱스", r"달러인덱스|달러 인덱스|dollar index|\bDXY\b|달러화|달러 강세|달러 약세|greenback|\bdollar\b|강달러|약달러"),
     ("EUR", "유로화", r"유로화|유로존|\beuro\b|EUR/USD|\bECB\b|유럽중앙은행|eurozone"),
@@ -29,10 +38,10 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
     ("GOLD", "골드", r"금값|금 가격|금 선물|국제 금|금 시세|\bgold\b|bullion|귀금속"),
     ("SILVER", "실버", r"(?:^|\s)은(?:값| 가격| 선물| 시세)|국제 은|\bsilver\b"),
     ("OIL", "오일", r"유가|원유|\boil\b|crude|\bWTI\b|brent|브렌트|\bOPEC\b|석유"),
-    ("NATGAS", "천연가스", r"천연가스|natural gas|\bnat ?gas\b|\bLNG\b|henry hub|헨리허브"),
+    ("NATGAS", "천연가스", r"천연가스(?! ?(?:복합|열병합|발전소|버스|충전소))|natural gas|\bnat ?gas\b|\bLNG\b(?! ?(?:복합|열병합|발전소|버스|충전소|운반선|선박))|henry hub|헨리허브"),
     ("CORN", "옥수수", r"옥수수|\bcorn\b"),
     ("WHEAT", "밀", r"소맥|밀가루|밀 (?:가격|선물|값|수출|수입|생산)|국제 밀|\bwheat\b"),
-    ("SOY", "대두", r"대두|콩 (?:가격|선물|값|수출|수입)|soybeans?|\bsoy(?:meal|oil|bean)?\b"),
+    ("SOY", "대두", _SOY_KO + r"|콩 (?:가격|선물|값|수출|수입)|soybeans?|\bsoy(?:meal|oil|bean)?\b"),
 ]
 CODES = [c for c, _, _ in INSTRUMENTS]
 # 표의 분류 (주가지수 → 외환 → 채권 → 상품). 빅스는 주가지수 변동성이라 주가지수, 비트코인은 외환에 둔다.

@@ -335,3 +335,34 @@ def test_dashboard_and_newsletter_show_group_headers():
     h = nl.render_html(d)
     assert h.index(">주가지수<") < h.index(">외환<") < h.index(">채권<") < h.index(">상품<")
     assert "<채권>" in nl.render_text(d)
+
+
+@pytest.mark.parametrize("text,code", [
+    ("마운자로 일본내 처방 절차 '제각각'…안전성 문제 대두", "SOY"), ("경기침체 우려 대두 하락 마감", "SOY"),
+    ("AI 거품론이 대두되며 증시 흔들", "SOY"), ("대두된 책임론", "SOY"),
+    ("'빅스텝 언급' 美연준 월러", "VIX"),
+    ("1 ProShares Ultra VIX Short-Term Futures ETF (bStocks Tokenized ETF) converts to 0.04 Binance Coin", "VIX"),
+    ("서부발전, 구미천연가스발전소 토목건축기술대상 최우수상", "NATGAS"), ("천연가스 버스 도입 확대", "NATGAS"),
+    ("조선사, LNG 운반선 2척 수주", "NATGAS")])
+def test_lookalike_words_not_matched(text, code):
+    assert code not in lx.instruments_in(text)
+
+
+@pytest.mark.parametrize("text,code", [
+    ("대두 가격 급등", "SOY"), ("대두, 상승 마감", "SOY"), ("옥수수·대두 동반 하락", "SOY"), ("중국, 미국산 대두 구매 재개", "SOY"),
+    ("대두유 선물 강세", "SOY"), ("대두박 수입 증가", "SOY"), ("Soybean oil futures rebound", "SOY"),
+    ("빅스 지수 급등", "VIX"), ("빅스, 20선 돌파", "VIX"), ("VIX jumps 18%", "VIX"),
+    ("발전소 수요에 천연가스 가격 급등", "NATGAS"), ("액화천연가스 수출 증가", "NATGAS"), ("LNG 유입 확대", "NATGAS")])
+def test_real_commodity_news_still_matched(text, code):
+    assert code in lx.instruments_in(text)
+
+
+def test_confidence_counts_only_directional_news():
+    oil = lx.CODES.index("OIL")
+    neutral = [scored(f"oil event {i}", {"OIL": 0}, hours_ago=1) for i in range(6)]
+    row = scorer.aggregate(neutral, now=NOW)[oil]
+    assert row["score"] == 0 and row["confidence"] == 0 and row["action"] == "hold"   # 방향 없는 기사만 = 근거 없음
+    one = [scored("crude slips", {"OIL": -60}, hours_ago=1)]
+    alone, mixed = scorer.aggregate(one, now=NOW)[oil], scorer.aggregate(one + neutral, now=NOW)[oil]
+    assert mixed["confidence"] == alone["confidence"] > 0                              # 방향 없는 기사가 신뢰도를 올리지 않음
+    assert abs(mixed["score"]) < 60                                                    # 점수는 전체 기사 평균 그대로

@@ -10,7 +10,7 @@
 - 가중치 = 최신성(반감기 12시간) × 가격변동 설명 기사 1.5배 × 보도량(비슷한 제목 기사 수, log).
   ※ RSS에는 조회수가 없어서, 여러 매체가 같은 내용을 다룬 정도(보도량)로 대신한다.
 - Score = 가중평균 × 근거량 계수(가중치 합 3 이상이면 1) → −100..100
-- confidence = 근거량 × 의견 일치도(1 − 가중 표준편차/100) → 0..100
+- confidence = 근거량 × 의견 일치도(1 − 가중 표준편차/100) → 0..100. 방향이 있는 기사(점수 ≠ 0)만으로 계산
 - Action = Score ≥ +30 buy, ≤ −30 sell, 그 외 또는 confidence < 30 이면 hold
 - Key-factor = 영향(|가중치 × 점수|)이 가장 큰 기사의 실제 제목, reason = 그 기사의 근거
 """
@@ -195,10 +195,15 @@ def aggregate(items: list[dict], now: datetime | None = None, window_h: int = 48
         if rel:
             wsum = sum(w for w, _, _ in rel)
             mean = sum(w * s for w, s, _ in rel) / wsum
-            std = math.sqrt(sum(w * (s - mean) ** 2 for w, s, _ in rel) / wsum)
-            evidence = min(1.0, wsum / 3)
-            score = clamp(mean * evidence)
-            conf = clamp(100 * evidence * max(0.0, 1 - std / 100), 0, 100)
+            score = clamp(mean * min(1.0, wsum / 3))
+            # 신뢰도: 방향이 있는 기사(점수 ≠ 0)만 근거로 센다. 방향 없는 기사만 모인 것은 '의견 일치'가 아니다
+            conf = 0
+            directed = [(w, s) for w, s, _ in rel if s]
+            if directed:
+                dsum = sum(w for w, _ in directed)
+                dmean = sum(w * s for w, s in directed) / dsum
+                dstd = math.sqrt(sum(w * (s - dmean) ** 2 for w, s in directed) / dsum)
+                conf = clamp(100 * min(1.0, dsum / 3) * max(0.0, 1 - dstd / 100), 0, 100)
             action = "buy" if score >= BUY and conf >= MIN_CONF else "sell" if score <= SELL and conf >= MIN_CONF else "hold"
             w, s, top = max(rel, key=lambda x: abs(x[0] * x[1]))
             rel.sort(key=lambda x: x[2]["published_utc"], reverse=True)
