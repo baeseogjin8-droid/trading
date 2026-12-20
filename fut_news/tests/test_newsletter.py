@@ -99,3 +99,27 @@ def test_read_env(tmp_path):
     p = tmp_path / ".env"
     p.write_bytes("﻿# c\nA=1\nB = 'two'\nexport C=\"3\"\nbad line\n".encode("utf-8"))
     assert read_env(p) == {"A": "1", "B": "two", "C": "3"}
+
+
+def test_lists_only_directed_news():
+    extra = [it(i, f"세계의 날씨 {i}", {}, 0, 0, 150) for i in range(10, 15)] + [it(20, "OPEC meeting schedule", {"OIL": 0}, 0, 0, 151)]
+    d = nl.build(ITEMS + extra, START, END)
+    titles = [n["title"] for n in d["popular"] + d["moves"]]
+    assert titles and not any("날씨" in t or "OPEC" in t or "corn" in t for t in titles)
+    assert d["count"] == 10 and d["directed"] == 3
+    top = {r["code"]: [n["title"] for n in r["top"]] for r in d["rows"]}
+    assert top["OIL"] == ["Oil surges 5% as supply fears grow", "Oil surges 5% on supply fears"] and top["CORN"] == []
+    assert "날씨" not in nl.render_html(d)
+
+
+def test_moves_one_per_story_and_spread_over_instruments():
+    ny = [it(100 + i, f"뉴욕증시 상승 기사{i} 나스닥 {i}.9%", {"NASDAQ": 78, "SPX": 78}, 78, 1, 120) for i in range(12)]
+    later = it(150, "Wall Street sinks 2% on chip worries", {"NASDAQ": -78, "SPX": -78}, -78, 1, 125)
+    oil = it(160, "국제유가 4%대 상승", {"OIL": 78}, 78, 1, 121)
+    gold = it(170, "Gold falls 1.7% to $3,730", {"GOLD": -78}, -78, 1, 122)
+    got = [n["title"] for n in nl.build(ny + [later, oil, gold], START, END)["moves"]]
+    assert sum(t.startswith("뉴욕증시") for t in got) == 1                    # 같은 소식은 하나만
+    assert {oil["title"], gold["title"], later["title"]} <= set(got)           # 다른 종목·반대 방향은 남김
+    many = [it(200 + i, f"유가 소식{i} {w} {i}%", {"OIL": 78 if i % 2 else -78}, 78, 1, 5 + 30 * i)
+            for i, w in enumerate(["알파", "베타", "감마", "델타"])]
+    assert len(nl.build(many, START, END)["moves"]) == 2                       # 한 종목은 최대 2건

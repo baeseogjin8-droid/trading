@@ -28,7 +28,7 @@ from email.utils import formataddr, make_msgid
 from pathlib import Path
 
 import scorer
-from store import KST, iso, to_kst
+from store import KST, iso, parse_iso, to_kst
 
 WEEK_HALF_LIFE_H = 72
 
@@ -50,23 +50,58 @@ def kst_date(dt: datetime) -> str:
 
 
 # ------------------------------------------------------------ 내용
+def _same_story(a: dict, b: dict) -> bool:
+    """가격 변동 기사 둘이 같은 소식인지: 같은 종목이 같은 방향이고, 24시간 안에 나왔거나 제목이 비슷한 경우."""
+    if not any(s * b["instruments"].get(c, 0) > 0 for c, s in a["instruments"].items()):
+        return False
+    if abs(parse_iso(a["published_utc"]) - parse_iso(b["published_utc"])) < timedelta(hours=24):
+        return True
+    ta, tb = scorer._tokens(a["title"]), scorer._tokens(b["title"])
+    return len(ta & tb) / max(1, min(len(ta), len(tb))) >= 0.5
+
+
+def pick_moves(ranked: list[dict], limit: int = 10, per_inst: int = 2) -> list[dict]:
+    """영향 큰 순서로 정렬된 기사에서 종목별로 고르게 고른다.
+    1차는 종목당 1건, 자리가 남으면 2차로 종목당 per_inst건까지. 같은 소식은 하나만."""
+    picked: list[dict] = []
+    count: dict[str, int] = {}
+    for cap in range(1, per_inst + 1):
+        for it in ranked:
+            if len(picked) == limit:
+                break
+            codes = [c for c, s in it["instruments"].items() if s]
+            if any(count.get(c, 0) >= cap for c in codes) or any(_same_story(it, p) for p in picked):
+                continue
+            picked.append(it)
+            for c in codes:
+                count[c] = count.get(c, 0) + 1
+    order = {it["id"]: i for i, it in enumerate(ranked)}
+    return sorted(picked, key=lambda it: order[it["id"]])
+
+
 def build(items: list[dict], start_kst: datetime, end_kst: datetime) -> dict:
     """items: 그 주 기사 (점수 포함). 뉴스레터에 들어갈 내용."""
     end_utc = end_kst.astimezone(KST)
     rows = scorer.aggregate(items, now=end_utc, window_h=24 * 7, half_life_h=WEEK_HALF_LIFE_H)
     scored = [it for it in items if it.get("sentiment") is not None]
     cov = scorer.coverage(scored)
+    # 목록에는 방향이 있는 기사만 (대시보드 기본 목록과 같은 기준). 종목과 무관하거나 방향 없는 기사는 뺀다
+    directed = [it for it in scored if any((it.get("instruments") or {}).values())]
+    newest = sorted(directed, key=lambda it: it["published_utc"], reverse=True)
+    for r in rows:
+        r["top"] = [{"title": it["title"], "link": it["link"], "source": it["source"], "published_utc": it["published_utc"],
+                     "score": it["instruments"][r["code"]]} for it in newest if it["instruments"].get(r["code"])][:3]
 
     def brief(it):
         return {"title": it["title"], "link": it["link"], "source": it["source"],
                 "kst": to_kst(it["published_utc"]), "score": it["sentiment"], "reason": it.get("reason") or "",
                 "coverage": cov.get(it["id"], 1), "price_move": bool(it.get("price_move"))}
 
-    moves = sorted((it for it in scored if it.get("price_move")),
-                   key=lambda it: abs(it["sentiment"]) * cov[it["id"]], reverse=True)[:10]
+    moves = pick_moves(sorted((it for it in directed if it.get("price_move")),
+                              key=lambda it: abs(it["sentiment"]) * cov[it["id"]], reverse=True))
     # 많이 보도된 뉴스: 같은 이야기 묶음에서 하나만
     popular, seen = [], set()
-    for it in sorted(scored, key=lambda it: (cov[it["id"]], it["published_utc"]), reverse=True):
+    for it in sorted(directed, key=lambda it: (cov[it["id"]], it["published_utc"]), reverse=True):
         key = frozenset(scorer._tokens(it["title"]))
         if any(len(key & s) / max(1, min(len(key), len(s))) >= 0.5 for s in seen):
             continue
@@ -77,7 +112,7 @@ def build(items: list[dict], start_kst: datetime, end_kst: datetime) -> dict:
     methods = {it.get("method") for it in scored}
     return {
         "start": kst_date(start_kst), "end": kst_date(end_kst - timedelta(days=1)),
-        "count": len(items), "scored": len(scored),
+        "count": len(items), "scored": len(scored), "directed": len(directed),
         "method": "Claude AI" if methods == {"claude"} else "키워드(규칙)" if methods else "-",
         "rows": rows, "moves": [brief(it) for it in moves], "popular": [brief(it) for it in popular],
     }
@@ -144,11 +179,11 @@ def render_html(d: dict) -> str:
             f'<td {td}>{_e(r["reason"])}</td><td {td}>{kf}</td></tr>')
     per_inst = []
     for r in d["rows"]:
-        if r["news"]:
+        if r["top"]:
             items = "".join(
                 f'<li style="margin:0 0 4px"><b style="color:{_tone(n["score"])}">{_sgn(n["score"])}</b> '
                 f'{_a(n["link"], n["title"])} <span style="color:{C["muted"]};font-size:12px">{_e(n["source"])} · '
-                f'{_e(to_kst(n["published_utc"]))}</span></li>' for n in r["news"][:3])
+                f'{_e(to_kst(n["published_utc"]))}</span></li>' for n in r["top"])
             per_inst.append(f'<p style="margin:12px 0 4px"><b>{_e(r["name"])}</b></p>'
                             f'<ul style="margin:0;padding-left:18px">{items}</ul>')
 
@@ -165,7 +200,7 @@ def render_html(d: dict) -> str:
 <div style="max-width:760px;margin:0 auto;background:#fff;padding:24px 28px;font-family:'Malgun Gothic',Apple SD Gothic Neo,sans-serif;color:#111827;line-height:1.5">
 <p style="margin:0;color:{C["muted"]};font-size:12px">해외선물 주간 뉴스레터</p>
 <h1 style="font-size:22px;margin:4px 0 6px">{_e(d["start"])} ~ {_e(d["end"])} 주간 정리</h1>
-<p style="margin:0;color:{C["muted"]};font-size:13px">뉴스 {d["count"]}건 · 점수 {d["scored"]}건 · 점수 방식 {_e(d["method"])} · 시각은 한국시간</p>
+<p style="margin:0;color:{C["muted"]};font-size:13px">뉴스 {d["count"]}건 · 방향 있는 기사 {d["directed"]}건 · 점수 방식 {_e(d["method"])} · 시각은 한국시간</p>
 {section("이번 주 종목별 판단", f'<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><tr><th {th}>종목</th><th {th}>Score</th><th {th}>Action</th><th {th}>conf</th><th {th}>20/55일선</th><th {th}>3/5일선</th><th {th}>10일 추세선</th><th {th}>reason</th><th {th}>Key-factor</th></tr>{"".join(rows)}</table>')}
 {section("가격 변동을 설명한 주요 뉴스", ul(d["moves"], "이번 주 가격 변동 기사 없음"))}
 {section("많이 보도된 뉴스", ul(d["popular"], "뉴스 없음"))}
