@@ -366,3 +366,34 @@ def test_confidence_counts_only_directional_news():
     alone, mixed = scorer.aggregate(one, now=NOW)[oil], scorer.aggregate(one + neutral, now=NOW)[oil]
     assert mixed["confidence"] == alone["confidence"] > 0                              # 방향 없는 기사가 신뢰도를 올리지 않음
     assert abs(mixed["score"]) < 60                                                    # 점수는 전체 기사 평균 그대로
+
+
+@pytest.mark.parametrize("title", [
+    "Dax Martin", "Dax Shepard recalls he split his lip open at Christmas", "Dax Noles, Purdue Boilermakers",
+    "Dax Hill ties Bengals franchise record, earns NFL honor", "FC Grenoble Rugby - Le FCG s'incline à Dax",
+    "Index Price", "CSI 300 Index(000300) Stock Price Today | Quotes & News", "Pi Network Price Today | Live PI Price, Chart & Market Data",
+    "LLS (Argus) vs. WTI Financial Futures (May 2032) Trade Ideas — NYMEX:AWJK2032",
+    "RBOB Gasoline Bullet Futures (Jun 2029) Chart & Price — NYMEX:RTM2029",
+    "Deka EURO STOXX 50 UCITS ETF (EL4BD.XC) Seasonal Returns Chart - Yahoo Finance",
+    "US Dollar Index (DX-Y.NYB) charts, data and news", "Crude Oil Feb 27 (CL=F) stock price, news, quote and history",
+    "DAX Index Jun 2029 Overview (DAXM29)", "Corn TAS Futures,Mar-2027 (ZCTH27.CBT)",
+    "Henry Hub Natural Gas Indicators | RSI, Moving Averages & Strength vs BTC"])
+def test_noise_titles(title):
+    assert lx.is_noise(title)
+
+
+@pytest.mark.parametrize("title", [
+    "Dax edges cautiously higher", "DAX starts little changed on witching day", "DAX-FLASH: Barely changed, recovery stalls",
+    "Dax-Future wenig verändert - Euro etwas fester", "MÄRKTE-Dax schließt 1,2 Prozent höher bei 25.464 Punkten",
+    "Germany stocks higher at close of trade; DAX up 1.21%", "How Will the Euro and Dax Fare in 2027?", "독일 DAX 지수 하락",
+    "dax daily outlook fri 11 dec right below resistance"])
+def test_dax_index_news_kept(title):
+    assert not lx.is_noise(title) and "STOXX" in lx.instruments_in(title)
+
+
+@pytest.mark.parametrize("title", [
+    "Gold price today: Will precious metal prices fall further as US dollar strengthens",
+    "Nasdaq futures fall as Micron earnings disappoint investors (SPX)", "Expand Energy (EXE) Stock May Be A Bargain",
+    "Chip maker shares jump 5% (688347.SH)", "비트코인(BTC) ETF는 샀는데…고래 4만 개 움직였다", "Corn bids mostly flat to higher as futures mixed"])
+def test_real_news_not_noise(title):
+    assert not lx.is_noise(title)

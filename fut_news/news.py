@@ -22,6 +22,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import collector
+import lexicon
 import dashboard
 import newsletter
 import prices
@@ -67,6 +68,11 @@ def cmd_list(st: Store, a) -> int:
     return 0
 
 
+def news_items(st: Store, limit: int, since: str, until: str | None = None) -> list[dict]:
+    """집계·화면용 기사. 시세 페이지 등은 DB에 두고 여기서만 뺀다 (규칙을 고치면 바로 반영)."""
+    return [it for it in st.latest(limit, since, until) if not lexicon.is_noise(it["title"])]
+
+
 def score(st: Store, a, since: str | None = None) -> tuple[str, list[str]]:
     since = since or iso(utc_now() - timedelta(hours=SCORE_HOURS))
     use_claude = not a.keyword and scorer.claude_available()
@@ -90,7 +96,7 @@ def cmd_score(st: Store, a) -> int:
     method, notes = score(st, a)
     for n in notes:
         print(n, file=sys.stderr)
-    rows = prices.attach(scorer.aggregate(st.latest(5000, iso(utc_now() - timedelta(hours=SCORE_HOURS)))), ma_data())
+    rows = prices.attach(scorer.aggregate(news_items(st, 5000, iso(utc_now() - timedelta(hours=SCORE_HOURS)))), ma_data())
     if a.json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
         return 0
@@ -107,7 +113,7 @@ def cmd_score(st: Store, a) -> int:
 
 
 def cmd_dashboard(st: Store, a) -> int:
-    items = st.latest(5000, iso(utc_now() - timedelta(hours=SCORE_HOURS)))
+    items = news_items(st, 5000, iso(utc_now() - timedelta(hours=SCORE_HOURS)))
     rows = prices.attach(scorer.aggregate(items), ma_data())
     methods = {it.get("method") for it in items if it.get("method")}
     data = dashboard.build_data(items, rows, "claude" if methods == {"claude"} else "keyword")
@@ -131,7 +137,7 @@ def cmd_newsletter(st: Store, a) -> int:
     _, notes = score(st, a, since=iso(start))                  # 그 주에 점수 없는 기사부터 채움
     for n in notes:
         print(n, file=sys.stderr)
-    items = st.latest(20000, iso(start), iso(min(end, utc_now())))
+    items = news_items(st, 20000, iso(start), iso(min(end, utc_now())))
     d = newsletter.build(items, start, end)
     prices.attach(d["rows"], ma_data())
     preview = HERE / "output" / f"newsletter_{week}.html"

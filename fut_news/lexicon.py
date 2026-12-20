@@ -72,8 +72,37 @@ _POS, _NEG = re.compile(POS, re.I), re.compile(NEG, re.I)
 _MOVE = re.compile(r"\d+(?:\.\d+)?\s?(?:%|퍼센트|포인트|bp\b|달러|센트)|\bpercent\b|\bpts?\b", re.I)
 
 
+# DAX는 사람 이름(Dax Shepard)·프랑스 도시로도 쓰여, 시장을 뜻하는 말이 함께 있을 때만 지수로 본다
+_DAX = re.compile(r"\bdax\b|닥스", re.I)
+_DAX_MARKET = re.compile(
+    r"\bdax\b[\s\-]*(?:30|40|index|futures?|flash|falls?|rises?|drops?|gains?|climbs?|slips?|closes?|opens?|edges?|extends?|starts?)\b"
+    r"|\b(?:stocks?|shares|markets?|index|futures?|frankfurt|german[y]?|european?|euro|ftse|cac|ecb|etf|percent|prozent|punkten|points|"
+    r"higher|lower|little changed|forecasts?|outlook|resistance|rally|bourses?)\b"
+    r"|\d\s?%|증시|지수|주가|선물|유럽|독일|상승|하락|급등|급락|강세|약세|마감", re.I)
+
+# 뉴스가 아니라 시세·차트·종목 정보 페이지인 제목 (Google News 검색에 섞여 들어옴)
+_QUOTE_PAGE = re.compile(
+    r"\btrade ideas\s+—|\bchart & price\s+—|\bseasonal returns chart\b|\bcharts, data and news\b|\binteractive stock chart\b"
+    r"|\bstock price, news\b|\bprice, chart & news\b|\blatest stock news (?:&|and) headlines\b"
+    r"|\bprice(?: \([^)]*\))? today \||\blive price, market cap\b|\boverview \([a-z0-9]+\)$|\bprice and holdings$"
+    r"|\banalyst insights, price targets\b|\bindicators \| rsi\b|\bforum and discussion$|\bfutures chart$|^index price$"
+    r"|\btokenized etf\) converts to\b|^news by .+ on tradingview,|^technical analysis of .+\([a-z]+:[a-z0-9]+\)$", re.I)
+# 끝이 거래소 티커로 끝나고 방향 표현이 없는 제목: 'Corn TAS Futures,Mar-2027 (ZCTH27.CBT)'
+_TICKER_END = re.compile(r"\([A-Z0-9^=\-]+\.[A-Z]{1,3}\)(?: - Yahoo Finance)?$")
+
+
 def instruments_in(text: str) -> list[str]:
+    if _DAX.search(text) and not _DAX_MARKET.search(text):
+        text = _DAX.sub(" ", text)
     return [c for c in CODES if _INST_RE[c].search(text)]
+
+
+def is_noise(title: str) -> bool:
+    """집계·화면에서 뺄 제목: 시세/차트 페이지, 시장과 무관한 Dax(인명·지명)."""
+    title = title.strip()
+    if _QUOTE_PAGE.search(title) or (_TICKER_END.search(title) and polarity(title) == (0, 0)):
+        return True
+    return bool(_DAX.search(title)) and not instruments_in(title)
 
 
 def polarity(text: str) -> tuple[int, int]:
