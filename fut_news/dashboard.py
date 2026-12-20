@@ -1,7 +1,8 @@
 """확인용 대시보드 (정적 HTML 1개, 데이터 내장, 외부 라이브러리 없음).
 
 - 종목 표 (Score, Action, confidence, 20/55일선·3/5일선 교차, 10일 추세선(고점·저점), reason, Key-factor). 행을 누르면 관련 뉴스(가격변동 기사 표시).
-- 최신 뉴스 목록 (점수·출처·시각·짧은 설명).
+- 최신 뉴스 목록 (종목별 점수·출처·시각·짧은 설명). 기본은 방향이 있는 기사만, 버튼으로 방향 없는 기사도 표시.
+  20개 종목과 무관한 기사는 넣지 않고 건수만 표시한다.
 - 시각은 UTC로 내장하고 브라우저에서 한국시간(Asia/Seoul)으로 바꿔 보여준다.
 """
 from __future__ import annotations
@@ -9,15 +10,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import lexicon
 from store import iso, utc_now
 
 
 def build_data(items: list[dict], rows: list[dict], method: str) -> dict:
+    related = [it for it in items if it.get("instruments")]
     return {"generated_utc": iso(utc_now()), "method": method, "rows": rows,
+            "total": len(items), "unrelated": len(items) - len(related),
             "news": [{"id": it["id"], "title": it["title"], "link": it["link"], "source": it["source"],
                       "published_utc": it["published_utc"], "summary": it.get("summary", ""),
                       "score": it.get("sentiment"), "price_move": bool(it.get("price_move")),
-                      "reason": it.get("reason") or ""} for it in items]}
+                      "reason": it.get("reason") or "",
+                      "inst": [[lexicon.NAMES.get(c, c), s] for c, s in it["instruments"].items()],
+                      "directed": any(it["instruments"].values())} for it in related]}
 
 
 def render(data: dict) -> str:
@@ -57,13 +63,16 @@ a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
 .sub{color:var(--muted);font-size:12px}.tag{font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted);margin-left:4px}
 tr.detail td{background:#ffffff05;padding:4px 8px 10px 22px}tr.detail ul{margin:0;padding-left:16px}tr.detail li{margin:3px 0}
 .newsItem{padding:8px 0;border-bottom:1px solid var(--line)}.newsItem .t{font-weight:500}
+.bar2{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 4px}
+.bar2 button{background:transparent;color:var(--link);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}.bar2 button:hover{background:#ffffff0d}
+.chip{font-size:12px;margin-right:8px;white-space:nowrap}
 .empty{color:var(--muted);padding:10px 0}
 </style></head><body>
 <header><h1>해외선물 뉴스 감성 대시보드</h1><div class="meta" id="meta"></div></header>
 <main>
   <h2>종목별 판단 <span class="sub">— 행을 누르면 관련 뉴스</span></h2>
   <table id="inst"><thead><tr><th>종목</th><th class="num">Score</th><th>Action</th><th>confidence</th><th>20/55일선 <span class="sub">(일봉 종가)</span></th><th>3/5일선 <span class="sub">(단기)</span></th><th>10일 추세선 <span class="sub">(고점·저점)</span></th><th>reason</th><th>Key-factor</th></tr></thead><tbody></tbody></table>
-  <h2>최신 뉴스</h2><div id="news"></div>
+  <h2>가격 방향이 있는 최신 뉴스</h2><div class="bar2"><span class="sub" id="newsInfo"></span><button id="newsBtn" type="button"></button></div><div id="news"></div>
 </main>
 <script id="data" type="application/json">__DATA__</script>
 <script>
@@ -91,7 +100,7 @@ const trendCell = (t, lab) => {
 };
 
 document.getElementById('meta').textContent =
-  `생성 ${KST(D.generated_utc)} · 점수 방식 ${D.method === 'claude' ? 'Claude AI' : '키워드(규칙)'} · 뉴스 ${D.news.length}건 · 최근 48시간 기준`;
+  `생성 ${KST(D.generated_utc)} · 점수 방식 ${D.method === 'claude' ? 'Claude AI' : '키워드(규칙)'} · 뉴스 ${D.total}건 · 최근 48시간 기준`;
 
 const tb = document.querySelector('#inst tbody');
 let lastGroup = null;
@@ -121,10 +130,23 @@ D.rows.forEach(r => {
   tb.append(tr, dt);
 });
 
-document.getElementById('news').innerHTML = D.news.length ? D.news.slice(0, 100).map(n => `
-  <div class="newsItem"><div class="t"><span class="${tone(n.score)}">${sgn(n.score)}</span>
+// 뉴스 목록: 기본은 방향이 있는 기사만
+const directed = D.news.filter(n => n.directed), neutral = D.news.length - directed.length;
+const btn = document.getElementById('newsBtn');
+let showAll = false;
+const drawNews = () => {
+  const list = showAll ? D.news : directed;
+  document.getElementById('newsInfo').textContent =
+    `방향 있는 기사 ${directed.length}건 · 방향 없는 기사 ${neutral}건${showAll ? ' 함께 표시' : ' 접음'} · 종목과 무관한 기사 ${D.unrelated}건 제외`;
+  btn.textContent = showAll ? '방향 있는 기사만 보기' : `방향 없는 기사 ${neutral}건도 보기`;
+  btn.hidden = neutral === 0;
+  document.getElementById('news').innerHTML = list.length ? list.map(n => `
+  <div class="newsItem"><div class="t">${n.inst.map(([name, s]) => `<span class="chip ${tone(s)}">${esc(name)} ${sgn(s)}</span>`).join('')}
    ${link(n.link, n.title)}${n.price_move ? '<span class="tag">가격변동</span>' : ''}</div>
    <div class="sub">${esc(n.source)} · ${KST(n.published_utc)}${n.summary ? ' · ' + esc(n.summary) : ''}${n.reason ? ' · 근거: ' + esc(n.reason) : ''}</div></div>`).join('')
   : '<div class="empty">뉴스 없음</div>';
+};
+btn.onclick = () => { showAll = !showAll; drawNews(); };
+drawNews();
 </script></body></html>
 """

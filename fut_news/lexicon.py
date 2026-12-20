@@ -65,8 +65,8 @@ def speaks_in_yield(text: str) -> bool:
 NAMES = {c: n for c, n, _ in INSTRUMENTS}
 _INST_RE = {c: re.compile(p, re.I) for c, _, p in INSTRUMENTS}
 
-POS = r"상승|급등|강세|반등|최고치|사상 최고|호조|랠리|오름세|올라|뛰었|\brises?\b|\brose\b|\bgains?\b|\bgained\b|surg|jump|rall|record high|climb|\bhigher\b|soar|rebound"
-NEG = r"하락|급락|약세|폭락|우려|최저치|부진|내림세|떨어|밀렸|\bfalls?\b|\bfell\b|drop|slump|plung|declin|slid|tumbl|\blower\b|fears?\b|recession|sell-?off|sink|\bsank\b"
+POS = r"상승|급등|강세|반등|최고치|사상 최고|호조|랠리|오름세|올라|뛰었|뛰며|치솟|솟구|폭등|[\d,만천]+ ?달러(?:선)? ?(?:돌파|탈환|회복)|\brises?\b|\brose\b|\brisen\b|\brising\b(?! (?:treasury |bond |interest )?(?:yields?|rates?))|\badvanc(?:e|es|ed)\b|\bgains?\b|\bgained\b|surg|jump|rall|record high|climb|\bhigher\b|soar|rebound"
+NEG = r"하락|급락|약세|폭락|우려|최저(?!가|임금|시급| ?수수료)|부진|내림세|내리막|떨어|밀렸|추락|곤두박질|(?:평가|미실현) ?손실|\bfalls?\b|\bfell\b|\bfallen\b|\bfalling\b(?! (?:treasury |bond |interest )?(?:yields?|rates?))|\bslips?\b|\bslipped\b|\bcrash(?:es|ed)?\b|drop|slump|plung|declin|slid|tumbl|\blower\b|fears?\b|recession|sell-?off|sink|\bsank\b"
 _POS, _NEG = re.compile(POS, re.I), re.compile(NEG, re.I)
 # 가격 변동을 설명하는 기사: 퍼센트/포인트 수치 또는 '…% 상승' 류
 _MOVE = re.compile(r"\d+(?:\.\d+)?\s?(?:%|퍼센트|포인트|bp\b|달러|센트)|\bpercent\b|\bpts?\b", re.I)
@@ -105,8 +105,21 @@ def is_noise(title: str) -> bool:
     return bool(_DAX.search(title)) and not instruments_in(title)
 
 
+# '공급 우려/차질 우려'는 원자재에는 오히려 상승 재료라 하락 표현으로 세지 않는다 ('공급 과잉 우려'는 그대로 하락)
+_SUPPLY_FEAR = re.compile(r"(?:공급|수급) ?(?:차질|부족|중단|불안|감소|축소)? ?우려|\bsupply (?:disruption |shortage |risk )?fears?\b", re.I)
+# 화살표·부호: 'WTI 0.32%↓', 'DAX 40 +1.21%'. 한 제목에 다른 종목 수치도 섞이므로 방향 단어가 없을 때만 쓴다.
+# '확률 20%p↑'은 가격이 아니라서 제외
+_UP = re.compile(r"(?<!%p)(?<!%P)[↑▲]|(?<![\w%])\+\d+(?:\.\d+)?\s?%")
+_DOWN = re.compile(r"(?<!%p)(?<!%P)[↓▼]|(?<![\w%])[-−]\d+(?:\.\d+)?\s?%")
+
+
 def polarity(text: str) -> tuple[int, int]:
-    return len(_POS.findall(text)), len(_NEG.findall(text))
+    """(상승 표현 수, 하락 표현 수)."""
+    text = _SUPPLY_FEAR.sub(" ", text)
+    p, n = len(_POS.findall(text)), len(_NEG.findall(text))
+    if p == n == 0:
+        p, n = len(_UP.findall(text)), len(_DOWN.findall(text))
+    return p, n
 
 
 def is_price_move(text: str) -> bool:

@@ -282,7 +282,8 @@ def test_claude_refusal_falls_back_to_keyword():
 def test_dashboard_no_globe_and_script_safe():
     items = [scored("</script><b>x", {"OIL": 50}, sentiment=40), scored("plain", {}, sentiment=-40)]
     data = dashboard.build_data(items, scorer.aggregate(items, now=NOW), "keyword")
-    assert "pins" not in data and len(data["news"]) == 2
+    assert "pins" not in data and len(data["news"]) == 1                      # 종목과 무관한 기사는 목록에서 뺌
+    assert data["total"] == 2 and data["unrelated"] == 1
     html = dashboard.render(data)
     assert "</script><b>" not in html and "<\\/script>" in html
     assert "globe" not in html.lower() and "unpkg" not in html                # 외부 라이브러리 없음
@@ -397,3 +398,26 @@ def test_dax_index_news_kept(title):
     "Chip maker shares jump 5% (688347.SH)", "비트코인(BTC) ETF는 샀는데…고래 4만 개 움직였다", "Corn bids mostly flat to higher as futures mixed"])
 def test_real_news_not_noise(title):
     assert not lx.is_noise(title)
+
+
+def test_dashboard_marks_directed_news():
+    items = [scored("up", {"OIL": 50}), scored("flat", {"OIL": 0, "GOLD": 0}), scored("none", {}), dict(scored("raw", {}), instruments=None)]
+    data = dashboard.build_data(items, scorer.aggregate(items, now=NOW), "keyword")
+    assert [(n["title"], n["directed"]) for n in data["news"]] == [("up", True), ("flat", False)]
+    assert data["news"][0]["inst"] == [["오일", 50]] and data["unrelated"] == 2
+
+
+@pytest.mark.parametrize("text,code,sign", [
+    ("국제 유가 하루만에 4% 넘게 치솟아… 이란의 유조선 8척 공격에 공급 우려", "OIL", 1),
+    ("국제유가, 공급 과잉 우려에 하락세", "OIL", -1), ("국제유가 공급과잉 우려", "OIL", -1),
+    ("[속보] 국제유가 혼조⋯WTI 0.32%↓", "OIL", -1), ("원달러 환율 1344.8원 마감…WTI 4.05%↑, 국제 금 2.63%↑", "GOLD", 1),
+    ("뉴욕증시, 미중 반도체 갈등 완화 기대…나스닥 1.9%↑", "NASDAQ", 1),
+    ("European Closes: Euro Stoxx 50 +1.12% at 6,119, DAX 40 +1.21% at 25,479", "STOXX", 1),
+    ("국제유가 4개월 만에 최저", "OIL", -1), ("Gold Slips For A Second Week As Rate Hike Bets Build", "GOLD", -1),
+    ("Wheat Falling as Ceasefire News Weighs on Futures", "WHEAT", -1), ("비트코인 4만7000달러 회복", "BTC", 1),
+    ("The US treasury yields have risen further sharply", "UST10", -1),
+    ("비트코인(BTC) 5만 달러 도달 확률 93%…하루 새 20%p↑", "BTC", 0), ("S&P 500 futures ease as rising yields test risk appetite", "SPX", 0),
+    ("비트코인 최저 수수료 이벤트", "BTC", 0)])
+def test_direction_words(text, code, sign):
+    v = scorer.keyword_score(item(text))["instruments"][code]
+    assert (v > 0) - (v < 0) == sign
