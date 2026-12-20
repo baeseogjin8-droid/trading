@@ -124,7 +124,6 @@ def test_keyword_score_direction_and_price_move():
 
 
 @pytest.mark.parametrize("text,code", [
-    ("비트코인 10만달러 돌파", "BTC"), ("Bitcoin slides below $90,000", "BTC"), ("Crypto market rebounds", "BTC"),
     ("Soybean futures climb on China demand", "SOY"), ("미국산 대두 수출 증가", "SOY"),
     ("Silver crashes 6%", "SILVER"), ("국제 은값 급등", "SILVER"),
     ("Natural gas prices jump on cold weather", "NATGAS"), ("유럽 천연가스 가격 하락", "NATGAS"), ("LNG 수입 늘어", "NATGAS")])
@@ -187,7 +186,7 @@ def test_five_year_and_europe():
 
 
 def test_new_rows_order():
-    assert [lx.GROUP[c] for c in ("BTC", "SOY", "SILVER", "NATGAS")] == ["외환", "상품", "상품", "상품"]
+    assert [lx.GROUP[c] for c in ("JPY", "SOY", "SILVER", "NATGAS")] == ["외환", "상품", "상품", "상품"]
 
 
 @pytest.mark.parametrize("text", ["상하이종합지수 1% 상승", "중국증시, 부양책 기대에 반등", "Shanghai Composite closes higher",
@@ -395,7 +394,7 @@ def test_dax_index_news_kept(title):
 @pytest.mark.parametrize("title", [
     "Gold price today: Will precious metal prices fall further as US dollar strengthens",
     "Nasdaq futures fall as Micron earnings disappoint investors (SPX)", "Expand Energy (EXE) Stock May Be A Bargain",
-    "Chip maker shares jump 5% (688347.SH)", "비트코인(BTC) ETF는 샀는데…고래 4만 개 움직였다", "Corn bids mostly flat to higher as futures mixed"])
+    "Chip maker shares jump 5% (688347.SH)", "Corn bids mostly flat to higher as futures mixed"])
 def test_real_news_not_noise(title):
     assert not lx.is_noise(title)
 
@@ -414,10 +413,23 @@ def test_dashboard_marks_directed_news():
     ("뉴욕증시, 미중 반도체 갈등 완화 기대…나스닥 1.9%↑", "NASDAQ", 1),
     ("European Closes: Euro Stoxx 50 +1.12% at 6,119, DAX 40 +1.21% at 25,479", "STOXX", 1),
     ("국제유가 4개월 만에 최저", "OIL", -1), ("Gold Slips For A Second Week As Rate Hike Bets Build", "GOLD", -1),
-    ("Wheat Falling as Ceasefire News Weighs on Futures", "WHEAT", -1), ("비트코인 4만7000달러 회복", "BTC", 1),
+    ("Wheat Falling as Ceasefire News Weighs on Futures", "WHEAT", -1), ("브렌트유 90달러 돌파", "OIL", 1),
     ("The US treasury yields have risen further sharply", "UST10", -1),
-    ("비트코인(BTC) 5만 달러 도달 확률 93%…하루 새 20%p↑", "BTC", 0), ("S&P 500 futures ease as rising yields test risk appetite", "SPX", 0),
-    ("비트코인 최저 수수료 이벤트", "BTC", 0)])
+    ("국제유가 100달러 도달 확률 93%…하루 새 20%p↑", "OIL", 0), ("S&P 500 futures ease as rising yields test risk appetite", "SPX", 0),
+    ("원유 선물 최저 수수료 이벤트", "OIL", 0)])
 def test_direction_words(text, code, sign):
     v = scorer.keyword_score(item(text))["instruments"][code]
     assert (v > 0) - (v < 0) == sign
+
+
+def test_crypto_removed_from_instruments_and_news():
+    import json
+    import prices
+    assert "BTC" not in lx.CODES and "BTC" not in prices.SYMBOLS and len(lx.CODES) == 19
+    for t in ("비트코인(BTC) 3.24% 상승", "Bitcoin falls as Wall Street sinks", "일본은행 금리 1.5%…비트코인 진짜 위험은 '엔화 강세'",
+              "Prediction: Could Stellar (XLM) Reach $10 Before XRP (Ripple)?", "테더, 금값 추락에 준비금 우려"):
+        assert lx.is_noise(t), t
+    for t in ("일본은행 금리 인상에 엔화 강세", "Gold falls 1.7% to $3,730 an ounce", "코스피 하락에 원화 약세, 달러 강세"):
+        assert not lx.is_noise(t), t
+    urls = " ".join(x["url"] for x in json.loads((Path(c.__file__).parent / "sources.json").read_text(encoding="utf-8")))
+    assert "BTC" not in urls and "bitcoin" not in urls.lower() and "%EB%B9%84%ED%8A%B8" not in urls

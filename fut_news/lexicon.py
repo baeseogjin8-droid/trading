@@ -29,7 +29,6 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
     ("DXY", "달러인덱스", r"달러인덱스|달러 인덱스|dollar index|\bDXY\b|달러화|달러 강세|달러 약세|greenback|\bdollar\b|강달러|약달러"),
     ("EUR", "유로화", r"유로화|유로존|\beuro\b|EUR/USD|\bECB\b|유럽중앙은행|eurozone"),
     ("JPY", "엔화", r"엔화|엔저|엔고|\byen\b|USD/JPY|\bBOJ\b|일본은행|bank of japan"),
-    ("BTC", "비트코인", r"비트코인|bitcoin|\bBTC\b|암호화폐|가상자산|가상화폐|crypto(?:currenc(?:y|ies))?\b"),
     # ---- 채권
     ("UST2", "미국채 2년", r"(?:미|美|미국) ?(?:국채 )?2년물|2년 ?만기 (?:미|美|미국) ?국채|\b2-year (?:treasury|note|yield)|two-year (?:treasury|note|yield)|\bZT\b|short-term treasur"),
     ("UST5", "미국채 5년", r"(?:미|美|미국) ?(?:국채 )?5년물|5년 ?만기 (?:미|美|미국) ?국채|\b5-year (?:treasury|note|yield)|five-year (?:treasury|note|yield)|\bZF\b"),
@@ -44,10 +43,10 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
     ("SOY", "대두", _SOY_KO + r"|콩 (?:가격|선물|값|수출|수입)|soybeans?|\bsoy(?:meal|oil|bean)?\b"),
 ]
 CODES = [c for c, _, _ in INSTRUMENTS]
-# 표의 분류 (주가지수 → 외환 → 채권 → 상품). 빅스는 주가지수 변동성이라 주가지수, 비트코인은 외환에 둔다.
+# 표의 분류 (주가지수 → 외환 → 채권 → 상품). 빅스는 주가지수 변동성이라 주가지수에 둔다.
 GROUPS: list[tuple[str, list[str]]] = [
     ('주가지수', ['NASDAQ', 'SPX', 'STOXX', 'NIKKEI', 'CHINA', 'VIX']),
-    ('외환', ['DXY', 'EUR', 'JPY', 'BTC']),
+    ('외환', ['DXY', 'EUR', 'JPY']),
     ('채권', ['UST2', 'UST5', 'UST10']),
     ('상품', ['GOLD', 'SILVER', 'OIL', 'NATGAS', 'CORN', 'WHEAT', 'SOY']),
 ]
@@ -91,6 +90,12 @@ _QUOTE_PAGE = re.compile(
 _TICKER_END = re.compile(r"\([A-Z0-9^=\-]+\.[A-Z]{1,3}\)(?: - Yahoo Finance)?$")
 
 
+# 비트코인·암호화폐 기사는 종목에서 제외했으므로 뉴스에서도 뺀다 (다른 종목이 함께 언급돼도 코인 기사로 본다)
+_CRYPTO = re.compile(
+    r"코인|bitcoin|\bBTC\b|암호화폐|가상 ?자산|가상 ?화폐|crypto|이더리움|ethereum|\bXRP\b|테더|\btether\b|stablecoin|altcoin|dogecoin"
+    r"|coinbase|binance|바이낸스|업비트|블록체인|blockchain", re.I)
+
+
 def instruments_in(text: str) -> list[str]:
     if _DAX.search(text) and not _DAX_MARKET.search(text):
         text = _DAX.sub(" ", text)
@@ -98,8 +103,10 @@ def instruments_in(text: str) -> list[str]:
 
 
 def is_noise(title: str) -> bool:
-    """집계·화면에서 뺄 제목: 시세/차트 페이지, 시장과 무관한 Dax(인명·지명)."""
+    """집계·화면에서 뺄 제목: 암호화폐 기사, 시세/차트 페이지, 시장과 무관한 Dax(인명·지명)."""
     title = title.strip()
+    if _CRYPTO.search(title):
+        return True
     if _QUOTE_PAGE.search(title) or (_TICKER_END.search(title) and polarity(title) == (0, 0)):
         return True
     return bool(_DAX.search(title)) and not instruments_in(title)

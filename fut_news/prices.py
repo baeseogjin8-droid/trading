@@ -4,7 +4,7 @@
 - 중국은 상하이종합(000001.SS). CSI 300(000300.SS)은 Yahoo에서 일봉 이력이 1개만 나와 쓸 수 없다 (2026-12-06 확인).
   연속 선물은 월물 교체일에 가격이 튈 수 있다.
 - 엔화는 6J=F(엔 선물, 엔 가치)라 USD/JPY와 방향이 반대다.
-- 미완성 봉 제외: 거래소의 오늘 정규장이 끝나기 전이면 마지막 봉을 버린다 (비트코인은 UTC 하루 단위).
+- 미완성 봉 제외: 거래소의 오늘 정규장이 끝나기 전이면 마지막 봉을 버린다.
 - 두 쌍을 같은 일봉 종가로 계산한다 (PAIRS):
   long  = 20일선/55일선 (중기), 최근 5봉 안의 교차 표시
   short = 3일선/5일선 (단기 기술적), 교차가 잦아 최근 3봉 안의 교차만 표시
@@ -26,7 +26,7 @@ SYMBOLS = {
     "NASDAQ": "NQ=F", "SPX": "ES=F", "STOXX": "^STOXX50E", "NIKKEI": "^N225", "CHINA": "000001.SS",
     "UST2": "ZT=F", "UST5": "ZF=F", "UST10": "ZN=F",
     "DXY": "DX-Y.NYB", "EUR": "6E=F",
-    "JPY": "6J=F", "BTC": "BTC-USD", "SOY": "ZS=F", "SILVER": "SI=F", "NATGAS": "NG=F", "GOLD": "GC=F",
+    "JPY": "6J=F", "SOY": "ZS=F", "SILVER": "SI=F", "NATGAS": "NG=F", "GOLD": "GC=F",
     "OIL": "CL=F", "VIX": "^VIX", "CORN": "ZC=F", "WHEAT": "ZW=F",
 }
 SHORT, LONG, RECENT_BARS = 20, 55, 5
