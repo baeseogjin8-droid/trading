@@ -433,3 +433,23 @@ def test_crypto_removed_from_instruments_and_news():
         assert not lx.is_noise(t), t
     urls = " ".join(x["url"] for x in json.loads((Path(c.__file__).parent / "sources.json").read_text(encoding="utf-8")))
     assert "BTC" not in urls and "bitcoin" not in urls.lower() and "%EB%B9%84%ED%8A%B8" not in urls
+
+
+def test_dashboard_this_week(tmp_path, monkeypatch):
+    import news
+    monkeypatch.setattr(news, "HERE", tmp_path)
+    monkeypatch.setattr(news, "ma_data", lambda: {})
+    monkeypatch.setattr(news, "utc_now", lambda: NOW)
+    start = news.week_start(NOW)
+    st = Store(tmp_path / "n.db")
+    def add(title, when):
+        st.add([{"id": title, "title": title, "link": "https://x/" + title, "link_key": title, "title_key": title, "published_utc": iso(when),
+                 "source": "S", "feed": "F", "summary": "", "fetched_utc": iso(NOW), "time_guessed": 0}])
+    add("Oil prices jump 5%", start + timedelta(minutes=1))
+    add("Gold falls 2%", start - timedelta(minutes=1))                            # 지난주
+    st.save_scores([scorer.keyword_score(x) for x in st.latest(10)])
+    news.cmd_dashboard(st, NS(this_week=True))
+    st.close()
+    html = (tmp_path / "output" / "dashboard_week.html").read_text(encoding="utf-8")
+    assert "Oil prices jump 5%" in html and "Gold falls" not in html and "이번 주(" in html
+    assert not (tmp_path / "output" / "dashboard.html").exists()

@@ -4,6 +4,7 @@
   python news.py list [--limit 30]       # 최신순 목록 (한국시간 표시)
   python news.py score                   # 감성 점수 (Claude 인증 있으면 AI, 없으면 키워드) + 종목 표 출력
   python news.py dashboard               # output/dashboard.html 생성
+  python news.py dashboard --this-week   # 이번 주(월요일~지금, KST) 기준 output/dashboard_week.html
   python news.py run                     # collect → score → dashboard 한 번에 (cron용)
   python news.py newsletter [--send]     # 지난주(월~일, KST) 뉴스레터 → output/newsletter_*.html, --send면 메일 발송
   python news.py serve [--port 8765]     # output/ 폴더를 로컬 웹서버로 (127.0.0.1)
@@ -112,19 +113,33 @@ def cmd_score(st: Store, a) -> int:
     return 0
 
 
+def week_start(now):
+    """이번 주 월요일 00:00 (한국시간)."""
+    return newsletter.week_range(now.astimezone(KST), previous=False)[0]
+
+
 def cmd_dashboard(st: Store, a) -> int:
-    items = news_items(st, 5000, iso(utc_now() - timedelta(hours=SCORE_HOURS)))
-    rows = prices.attach(scorer.aggregate(items), ma_data())
+    now = utc_now()
+    if a.this_week:                                       # 이번 주 월요일 00:00(KST)부터 지금까지, 반감기는 뉴스레터와 같게
+        start = week_start(now)
+        items = news_items(st, 20000, iso(start))
+        rows = scorer.aggregate(items, now=now, window_h=24 * 7, half_life_h=newsletter.WEEK_HALF_LIFE_H)
+        period, name = f"이번 주({newsletter.kst_date(start)[5:]} ~ {newsletter.kst_date(now)[5:]})", "dashboard_week.html"
+    else:
+        items = news_items(st, 5000, iso(now - timedelta(hours=SCORE_HOURS)))
+        rows = scorer.aggregate(items, now=now)
+        period, name = f"최근 {SCORE_HOURS}시간", "dashboard.html"
+    prices.attach(rows, ma_data())
     methods = {it.get("method") for it in items if it.get("method")}
-    data = dashboard.build_data(items, rows, "claude" if methods == {"claude"} else "keyword")
-    path = dashboard.write(HERE / "output" / "dashboard.html", data)
+    data = dashboard.build_data(items, rows, "claude" if methods == {"claude"} else "keyword", period)
+    path = dashboard.write(HERE / "output" / name, data)
     print(f"대시보드: {path}  (뉴스 {len(items)}건)")
     return 0
 
 
 def cmd_run(st: Store, a) -> int:
     cmd_collect(st, a)
-    method, notes = score(st, a)
+    method, notes = score(st, a, since=iso(week_start(utc_now())) if a.this_week else None)
     for n in notes:
         print(n, file=sys.stderr)
     return cmd_dashboard(st, a)
@@ -181,7 +196,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="해외선물 경제뉴스 수집·감성 대시보드")
     ap.add_argument("command", choices=["collect", "list", "score", "dashboard", "run", "newsletter", "serve"])
     ap.add_argument("--send", action="store_true", help="newsletter: 메일 발송 (없으면 미리보기 파일만)")
-    ap.add_argument("--this-week", action="store_true", help="newsletter: 지난주 대신 이번 주(지금까지)")
+    ap.add_argument("--this-week", action="store_true", help="newsletter: 지난주 대신 이번 주(지금까지) / run·dashboard: 48시간 대신 이번 주 기준 dashboard_week.html")
     ap.add_argument("--force", action="store_true", help="newsletter: 이미 보낸 주도 다시 발송")
     ap.add_argument("--db", type=Path, default=HERE / "data" / "news.db")
     ap.add_argument("--limit", type=int, default=30)

@@ -14,9 +14,9 @@ import lexicon
 from store import iso, utc_now
 
 
-def build_data(items: list[dict], rows: list[dict], method: str) -> dict:
+def build_data(items: list[dict], rows: list[dict], method: str, period: str = "최근 48시간") -> dict:
     related = [it for it in items if it.get("instruments")]
-    return {"generated_utc": iso(utc_now()), "method": method, "rows": rows,
+    return {"generated_utc": iso(utc_now()), "method": method, "period": period, "rows": rows,
             "total": len(items), "unrelated": len(items) - len(related),
             "news": [{"id": it["id"], "title": it["title"], "link": it["link"], "source": it["source"],
                       "published_utc": it["published_utc"], "summary": it.get("summary", ""),
@@ -100,7 +100,7 @@ const trendCell = (t, lab) => {
 };
 
 document.getElementById('meta').textContent =
-  `생성 ${KST(D.generated_utc)} · 점수 방식 ${D.method === 'claude' ? 'Claude AI' : '키워드(규칙)'} · 뉴스 ${D.total}건 · 최근 48시간 기준`;
+  `생성 ${KST(D.generated_utc)} · 점수 방식 ${D.method === 'claude' ? 'Claude AI' : '키워드(규칙)'} · 뉴스 ${D.total}건 · ${D.period} 기준`;
 
 const tb = document.querySelector('#inst tbody');
 let lastGroup = null;
@@ -125,7 +125,7 @@ D.rows.forEach(r => {
   dt.innerHTML = `<td colspan="9">${r.news.length ? '<ul>' + r.news.map(n =>
      `<li><span class="${tone(n.score)}">${sgn(n.score)}</span> ${link(n.link, n.title)}
       ${n.price_move ? '<span class="tag">가격변동</span>' : ''} <span class="sub">${esc(n.source)} · ${KST(n.published_utc)}</span></li>`).join('') + '</ul>'
-     : '<span class="sub">최근 48시간 관련 뉴스 없음</span>'}</td>`;
+     : `<span class="sub">${esc(D.period)} 관련 뉴스 없음</span>`}</td>`;
   tr.onclick = () => { dt.hidden = !dt.hidden; };
   tb.append(tr, dt);
 });

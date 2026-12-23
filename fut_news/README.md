@@ -61,6 +61,9 @@ DB는 `data/news.db`(SQLite) 하나, 14일 지난 기사는 자동 삭제.
 뉴스 목록은 기본으로 **방향이 있는 기사만** 보여주고, 버튼으로 방향 없는 기사도 펼친다. 표의 종목과 무관한 기사는 건수만 표시.
 외부 라이브러리 없이 HTML 파일 하나로 열립니다.
 
+이번 주 기준으로 보려면 `python news.py run --this-week` → `output/dashboard_week.html`
+(한국시간 월요일 00:00부터 지금까지, 반감기 72시간). 기본 48시간 화면은 그대로 둔다.
+
 ## 주간 뉴스레터
 ```powershell
 python news.py newsletter               # 지난주(한국시간 월~일) → output\newsletter_YYYY-MM-DD.html 미리보기
